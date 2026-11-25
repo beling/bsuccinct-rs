@@ -343,6 +343,52 @@ where C: Core + Sync, SC: SeedChooser, BE: BucketEvaluator + Sync, BE::Value: Se
     (seeds, builder)
 }
 
+/// Assign seeds to all non-empty buckets using the W=1 construction,
+/// which processes the buckets in the order of increasing indexes, and up to `threads_num` threads.
+/// Returns the seeds and the build configuration.
+pub(crate) fn build_w1_mt<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC, threads_num: usize)
+ -> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
+where C: Core + Sync, SC: SeedChooser, SS: SeedSize
+{
+    let threads_num = threads_num.min(rayon::current_num_threads()).min(conf.buckets_num() / 4096).max(1);
+    if threads_num == 1 {
+        return build_w1_st(keys, conf, seed_size, seed_chooser);
+    }
+    let bucket_begin = bucket_begin_mt(keys, &conf, threads_num);   // moving down makes program slower
+    let chunk_size = SS::VEC_ELEMENT_BIT_SIZE >> seed_size.into().trailing_zeros();
+    // keys_per_thread = buckets number / max_threads rounded to multiple of chunk_size
+    let buckets_per_thread = ((conf.buckets_num() + (threads_num*chunk_size)/2) / (threads_num*chunk_size)) * chunk_size;
+    let seed_words_per_thread = buckets_per_thread * seed_size.into() as usize / SS::VEC_ELEMENT_BIT_SIZE;
+    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin, seed_chooser);
+    let mut thread_builders = Vec::with_capacity(threads_num);
+    let mut bucket_begin = 0;
+    let mut remaining_seeds = &mut seeds[..];
+    let gap = gap_for(conf.slice_len() + builder.seed_chooser.extra_shift(seed_size.into()),
+        conf.buckets_num(), conf.output_range(builder.seed_chooser.core(), seed_size.into()));
+    for _ in 0..threads_num-1 {
+        let seeds;
+        (seeds, remaining_seeds) = remaining_seeds.split_at_mut(seed_words_per_thread);
+        thread_builders.push(W1ThreadBuilder::new(&builder, bucket_begin..bucket_begin+buckets_per_thread, gap, seeds));
+        bucket_begin += buckets_per_thread;
+    }
+    thread_builders.push(W1ThreadBuilder::<C, SC, _>::new(&builder, bucket_begin..conf.buckets_num(), 0, remaining_seeds));
+    thread_builders.par_iter_mut().for_each(W1ThreadBuilder::<C, SC, _>::build);
+    for next in 1..thread_builders.len() {
+        let prev = next-1;
+        for bucket in 0..gap {
+            let seed = unsafe{ seed_size.get_seed(thread_builders[next].seeds, bucket) } as u16;
+            if SC::Core::BUMPING && seed == 0 { continue; }
+            for key in &builder.keys[thread_builders[next].bucket_begin[bucket]..thread_builders[next].bucket_begin[bucket+1]] {
+                builder.seed_chooser.add_used(&mut thread_builders[prev].used_values, builder.seed_chooser.f(*key, seed, &builder.core));
+            }
+        }
+        thread_builders[prev].buckets_num += gap;
+        thread_builders[prev].build();
+    }
+    drop(thread_builders);
+    (seeds, builder)
+}
+
 /// Data stored by each thread.
 // Align, to prevent false sharing, copied from crossbean library:
 // Starting from Intel's Sandy Bridge, spatial prefetcher is now pulling pairs of 64-byte cache
