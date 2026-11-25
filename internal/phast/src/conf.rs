@@ -280,6 +280,10 @@ pub struct Conf {
     #[arg(short='1', long, default_value_t = false)]
     pub one: bool,
 
+    /// Whether to build with window of size 1
+    #[arg(long, default_value_t = false)]
+    pub w1: bool,
+
     /// Whether to build partial function with multiple levels
     #[arg(short='m', long="ml", default_value_t = false, conflicts_with = "one")]
     pub multi_level: bool,
