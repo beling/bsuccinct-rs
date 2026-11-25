@@ -525,3 +525,164 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
         self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
     }
 }
+
+/// Read-only configuration of the W=1 construction, which processes the buckets
+/// in the order of increasing indexes (the window contains only one bucket).
+///
+/// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
+/// and the bucket evaluator, which are not needed when the window has a fixed size of one.
+pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
+    /// Core used to map key hashes to buckets, slices and values.
+    core: C,
+    /// Sorted array of key hashes.
+    keys: &'k [u64],
+    /// `bucket_begin[i]` is the index of the first key of bucket `i` in `keys`.
+    bucket_begin: Box<[usize]>,
+    /// Seed chooser used to choose seeds for buckets.
+    pub(crate) seed_chooser: SC,
+    /// Seed size.
+    seed_size: SS
+}
+
+/// Data stored by each thread during the W=1 construction,
+/// which processes the buckets in the order of increasing indexes.
+// Same cache-line alignment as `ThreadBuilder`; prevents false sharing between threads.
+#[cfg_attr(
+    any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc64",
+    ),
+    repr(align(128))
+)]
+#[cfg_attr(
+    any(
+        target_arch = "arm",
+        target_arch = "mips",
+        target_arch = "mips32r6",
+        target_arch = "mips64",
+        target_arch = "mips64r6",
+        target_arch = "sparc",
+        target_arch = "hexagon",
+    ),
+    repr(align(32))
+)]
+#[cfg_attr(target_arch = "m68k", repr(align(16)))]
+#[cfg_attr(target_arch = "s390x", repr(align(256)))]
+#[cfg_attr(
+    not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc64",
+        target_arch = "arm",
+        target_arch = "mips",
+        target_arch = "mips32r6",
+        target_arch = "mips64",
+        target_arch = "mips64r6",
+        target_arch = "sparc",
+        target_arch = "hexagon",
+        target_arch = "m68k",
+        target_arch = "s390x",
+    )),
+    repr(align(64))
+)]
+struct W1ThreadBuilder<'k, C: Core, SC: SeedChooser, SS: SeedSize> {
+    /// Read-only data shared with the other threads.
+    conf: &'k W1BuildConf<'k, C, SS, SC>,
+
+    /// Buckets to process by the thread.
+    bucket_begin: &'k [usize],
+
+    /// Index of the next bucket to process.
+    bucket_nr: usize,
+
+    /// Number of buckets to process by the thread.
+    buckets_num: usize,
+
+    /// Values used by committed choices.
+    used_values: SC::UsedValues,
+    /// Next value to remove from `used_values`.
+    value_to_clear: usize,
+
+    /// Part of the seeds array filled by this thread.
+    seeds: &'k mut [SS::VecElement],
+}
+
+impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> {
+    /// Constructs the thread with a slice of buckets to process (`buckets`),
+    /// the `gap` (number of last buckets not to fill in parallel)
+    /// and the slice of `seeds` to fill by this thread.
+    pub(crate) fn new(conf: &'k W1BuildConf<'k, C, SS, SC>, buckets: Range<usize>, gap: usize, seeds: &'k mut [SS::VecElement]) -> Self {
+        Self {
+            used_values: conf.seed_chooser.empty_used_values(),
+            conf,
+            bucket_nr: 0,
+            buckets_num: buckets.len()-gap,
+            value_to_clear: 0,
+            bucket_begin: &conf.bucket_begin[buckets.start..buckets.end+1],
+            seeds,
+        }
+    }
+
+    /// Assigns seeds to all non-empty buckets assigned to this thread,
+    /// processing the buckets in the order of increasing indexes.
+    pub(crate) fn build(&mut self) {
+        if !self.find_nonempty() { return; }
+        self.value_to_clear = self.slice_begin(self.bucket_nr);
+        while self.bucket_nr < self.buckets_num {
+            let bucket = self.bucket_nr;
+            let best_seed = self.best_seed(bucket);
+            if !SC::Core::BUMPING && best_seed == u16::MAX { return; }
+            unsafe{ self.conf.seed_size.set_seed(self.seeds, bucket, best_seed) };
+            self.bucket_nr += 1;
+            if !self.find_nonempty() { return; }
+            self.clear_used();
+        }
+    }
+
+    /// Moves `bucket_nr` forward to the first non-empty bucket (and returns `true`)
+    /// or to the end (and returns `false`).
+    #[inline]
+    fn find_nonempty(&mut self) -> bool {
+        while self.bucket_nr < self.buckets_num {
+            if !self.bucket_is_empty(self.bucket_nr) { return true; }
+            self.bucket_nr += 1;
+        }
+        false
+    }
+
+    /// Returns whether the construction was successfully completed.
+    #[inline]
+    fn finished(&self) -> bool {
+        self.bucket_nr == self.buckets_num
+    }
+
+    /// Clears used values before `bucket_nr`.
+    #[inline]
+    pub fn clear_used(&mut self) {
+        let end = self.slice_begin(self.bucket_nr);
+        while self.value_to_clear != end {
+            self.conf.seed_chooser.clear_used(&mut self.used_values, self.value_to_clear);
+            self.value_to_clear += 1;
+        }
+    }
+
+    /// Returns the minimal possible value of the first key in the given non-empty bucket.
+    #[inline]
+    fn slice_begin(&self, non_empty_bucket: usize) -> usize {
+        self.conf.core.slice_begin(self.conf.keys[self.bucket_begin[non_empty_bucket]])
+    }
+
+    /// Returns the best seed for the given bucket (`0` means that the bucket is bumped).
+    #[inline(always)]
+    fn best_seed(&mut self, bucket_nr: usize) -> u16 {
+        let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
+        self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), bucket_nr, self.bucket_nr)
+    }
+
+    /// Returns `true` if the given `bucket_nr` is empty (contains no keys).
+    #[inline]
+    pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
+        self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
+    }
+}
