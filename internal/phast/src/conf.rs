@@ -3,7 +3,7 @@ use std::str::FromStr;
 use clap::{Parser, Subcommand, ValueEnum};
 use ph::{fmph::Bits8, phast::{Generic, RandomPlacement, SeedChooserConf, Turbo, Weights, bucket_size_normalization_multiplier}, seeds::{BitsFast, SeedSize}, utils::verify_partial_kphf};
 
-use crate::{benchmark::{Result, benchmark}, function::{Function, PartialFunction}, optim::{Cost, CostFn, DeltaWeightsCost, PerfectLog0Cost, PerfectLog1Cost, PerfectLogCost, PerfectProdAndWeightsCost, PerfectProdAndWeightsCost6, PerfectProdK4AndWeightsCost6, PerfectProdKAndWeightsCost, PerfectProdKAndWeightsCost6, PerfectProdKCost, ProdOfValuesCost, WGenericProdOfValues, WeightsCost, WeightsCost4, WeightsCost6}, partial::{partial, partialml}};
+use crate::{benchmark::{Result, benchmark}, function::{Function, PartialFunction}, optim::{Cost, CostFn, DeltaWeightsCost, PerfectLog0Cost, PerfectLog1Cost, PerfectLogCost, PerfectProdAndWeightsCost, PerfectProdAndWeightsCost6, PerfectProdK4AndWeightsCost6, PerfectProdKAndWeightsCost, PerfectProdKAndWeightsCost6, PerfectProdKCost, ProdOfValuesCost, WGenericProdOfValues, WeightsCost, WeightsCost4, WeightsCost6}, partial::{partial, partial_w1, partialml}};
 
 use optimize::{Minimizer, NelderMeadBuilder};
 use ndarray::{Array, ArrayView1};
@@ -470,7 +470,9 @@ impl Conf {
     pub fn run_partial<SS: SeedSize, SC: SeedChooserConf>(&self, seed_size: SS, seed_chooser: SC) {
         let bucket_size100: u32 = self.bucket_size().into();
         let threads_num = self.threads();
-        if self.multi_level {
+        if self.w1 {
+            self.runp(|keys| partial_w1(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
+        } else if self.multi_level {
             self.runp(|keys| partialml(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
         } else {
             self.runp(|keys| partial(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))

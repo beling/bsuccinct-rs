@@ -32,12 +32,16 @@ fn main() {
         if conf.head { println!("{}", conf::CSV_HEADER); }
     } else {
         println!("{} k={} α={:.3}  space lower bound ≈ {:.3} bits/key", conf.method, conf.k, conf.alpha as f64 / 1000.0, space_lower_bound(conf.k));
-        println!("n={} bits/seed={} λ={:.2} slice={} W={WINDOW_SIZE} threads={threads_num}",
-        conf.keys_num, conf.bits_per_seed, bucket_size, conf.slice_len);
+        println!("n={} bits/seed={} λ={:.2} slice={} W={} threads={threads_num}",
+        conf.keys_num, conf.bits_per_seed, bucket_size, conf.slice_len, if conf.w1 {1} else {WINDOW_SIZE});
     }
     let turbo = conf.is_turbo();
     if turbo && conf.bits_per_seed != 8 {
         eprintln!("Turbo can only work with 8 bits/seed.");
+        return;
+    }
+    if conf.w1 && !conf.one {
+        eprintln!("W=1 is only supported for building one level (--one).");
         return;
     }
     match (conf.method, conf.k, conf.bits_per_seed, conf.one || conf.multi_level) {

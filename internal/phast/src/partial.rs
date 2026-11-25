@@ -43,3 +43,13 @@ pub fn partialml<SS: SeedSize, CC: CoreConf, SC: SeedChooserConf>(keys: &[u64], 
 {
     PartialML::with_slice_conf_threads_sc_u(keys, conf, threads_num, seed_chooser).0
 }
+
+
+/// Builds [`Partial`] from `keys` using the W=1 construction
+/// (buckets are processed in the order of increasing indexes) and up to `threads_num` threads.
+pub fn partial_w1<SS: SeedSize, CC: CoreConf, SC: SeedChooserConf>(
+    keys: &[u64], conf: ph::phast::Conf<SS, CC>, threads_num: usize, seed_chooser: SC
+) -> Partial<CC::Core, SS, SC::Core, ()>
+{
+    Partial::with_hashes_conf_w1_threads_sc(keys.to_owned().as_mut_slice(), &conf, threads_num, seed_chooser)
+}
