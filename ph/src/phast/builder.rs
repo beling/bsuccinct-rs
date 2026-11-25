@@ -230,6 +230,15 @@ impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
             seed_size
         }, seeds)
     }
+
+    /// Calculates number of unassigned keys.
+    pub fn bumped_len(&self, seeds: &[SS::VecElement]) -> usize {
+        if !SC::Core::BUMPING { return 0; }
+        (0..self.bucket_begin.len()-1)
+            .filter(|bucket| unsafe{ self.seed_size.get_seed(seeds, *bucket) } == 0)
+            .map(|bucket| self.bucket_begin[bucket+1] - self.bucket_begin[bucket])
+            .sum()
+    }
 }
 
 /// Returns the gap size, i.e. number of buckets that separates regions
@@ -286,7 +295,9 @@ pub(crate) fn build_w1_st<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS
 where C: Core, SC: SeedChooser, SS: SeedSize
 {
     let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin_st(keys, &conf), seed_chooser);
-    W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds).build();
+    let mut tb = W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds);
+    tb.build();
+    if SC::Core::BUMPING { debug_assert!(tb.finished()); }
     (seeds, builder)
 }
 
@@ -385,6 +396,7 @@ where C: Core + Sync, SC: SeedChooser, SS: SeedSize
         thread_builders[prev].buckets_num += gap;
         thread_builders[prev].build();
     }
+    if SC::Core::BUMPING { debug_assert!(thread_builders.iter().all(|tb| tb.finished())); }
     drop(thread_builders);
     (seeds, builder)
 }
