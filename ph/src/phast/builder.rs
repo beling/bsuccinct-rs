@@ -198,6 +198,40 @@ impl<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooser> BuildConf<
     }
 }
 
+/// Read-only configuration of the W=1 construction, which processes the buckets
+/// in the order of increasing indexes (the window contains only one bucket).
+///
+/// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
+/// and the bucket evaluator, which are not needed when the window has a fixed size of one.
+pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
+    /// Core used to map key hashes to buckets, slices and values.
+    core: C,
+    /// Sorted array of key hashes.
+    keys: &'k [u64],
+    /// `bucket_begin[i]` is the index of the first key of bucket `i` in `keys`.
+    bucket_begin: Box<[usize]>,
+    /// Seed chooser used to choose seeds for buckets.
+    pub(crate) seed_chooser: SC,
+    /// Seed size.
+    seed_size: SS
+}
+
+impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
+    /// Constructs `W1BuildConf` and a zeroed vector of seeds;
+    /// `bucket_begin` contains the begin indexes of the buckets in `keys`.
+    #[inline]
+    pub fn new(keys: &'k [u64], core: C, seed_size: SS, bucket_begin: Box<[usize]>, seed_chooser: SC) -> (Self, Box<[SS::VecElement]>) {
+        let seeds = core.new_seeds_vec(seed_size);
+        (Self {
+            core,
+            keys,
+            bucket_begin,
+            seed_chooser,
+            seed_size
+        }, seeds)
+    }
+}
+
 /// Returns the gap size, i.e. number of buckets that separates regions
 /// filled by the concurrent threads during the multi-threaded construction.
 #[inline] fn gap_for(effective_slice_len: u16, bucket_num: usize, output_range: usize) -> usize {
@@ -240,6 +274,19 @@ where C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize
 {
     let (builder, mut seeds) = BuildConf::new(keys, conf, seed_size, WINDOW_SIZE, evaluator, bucket_begin_st(keys, &conf), seed_chooser);
     ThreadBuilder::<C, SC, _, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds).build();
+    (seeds, builder)
+}
+
+/// Assign seeds to all non-empty buckets using the W=1 construction,
+/// which processes the buckets in the order of increasing indexes, and a single thread.
+/// Returns the seeds and the build configuration.
+#[inline(always)]
+pub(crate) fn build_w1_st<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC)
+-> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
+where C: Core, SC: SeedChooser, SS: SeedSize
+{
+    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin_st(keys, &conf), seed_chooser);
+    W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds).build();
     (seeds, builder)
 }
 
@@ -524,24 +571,6 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
         self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
     }
-}
-
-/// Read-only configuration of the W=1 construction, which processes the buckets
-/// in the order of increasing indexes (the window contains only one bucket).
-///
-/// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
-/// and the bucket evaluator, which are not needed when the window has a fixed size of one.
-pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
-    /// Core used to map key hashes to buckets, slices and values.
-    core: C,
-    /// Sorted array of key hashes.
-    keys: &'k [u64],
-    /// `bucket_begin[i]` is the index of the first key of bucket `i` in `keys`.
-    bucket_begin: Box<[usize]>,
-    /// Seed chooser used to choose seeds for buckets.
-    pub(crate) seed_chooser: SC,
-    /// Seed size.
-    seed_size: SS
 }
 
 /// Data stored by each thread during the W=1 construction,
