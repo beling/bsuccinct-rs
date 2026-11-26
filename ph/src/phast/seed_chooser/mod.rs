@@ -115,6 +115,9 @@ pub trait SeedChooserConf: Clone + Sync {
     /// Does nothing if `used_values` is not cyclic.
     fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize);
 
+    /// Number of occupied slots at `value`, from `0` to `k`.
+    fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16;
+
     /// Returns slice length suitable to given `output_range`, `bits_per_seed` and `preferred_slice_len`.
     /// 
     /// Usually it returns `preferred_slice_len` (if its not `0`; `0` is for chooser-dependent default)
@@ -183,7 +186,14 @@ pub trait SeedChooser: SeedChooserConf {
     /// Returns best seed to store in the seeds array.
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16;
+    fn best_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16;
+
+    /// Returns best seed to store in the seeds array, for building with window of size 1.
+    /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
+    /// or `u16::MAX` when `BUMPING` is `false`.
+    #[inline(always)] fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        self.best_seed::<C>(free_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    }
 }
 
 /// `SeedChooserConf` implementation which overrides the bucket evaluator of `SC` with `BE`.
@@ -219,6 +229,10 @@ impl<SC: SeedChooserConf, BE: BucketEvaluator> SeedChooserConf for (SC, BE) {
 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) {
         self.0.clear_used(used_values, value)
+    }
+
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 {
+        self.0.used_at(used_values, value)
     }
 
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {

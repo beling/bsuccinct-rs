@@ -232,6 +232,8 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyProdWrapped<MULTIPLIER> 
 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+
     //type UsedValues = UsedValueSetLarge;
     //const FUNCTION2_THRESHOLD: usize = 4096*2;
 

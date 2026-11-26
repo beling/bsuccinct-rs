@@ -159,6 +159,8 @@ impl SeedChooserConf for ShiftOnly {
 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+
     #[allow(clippy::match_overlapping_arm)] // ranges overlap on purpose: the first matching arm has the priority
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {
         match output_range.saturating_sub(self.extra_shift(bits_per_seed) as usize) {

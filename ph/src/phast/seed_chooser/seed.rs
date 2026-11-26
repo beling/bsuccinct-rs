@@ -314,6 +314,8 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+
     /// Returns the slice length recommended by the seed evaluator `SE`.
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {
         self.0.slice_len(output_range, bits_per_seed, preferred_slice_len)
@@ -376,6 +378,8 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
     #[inline(always)] fn add_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.add(value); }
 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
+
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
 
     #[inline(always)] fn core(&self) -> Self::Core { SeedNoBumpCore }
 

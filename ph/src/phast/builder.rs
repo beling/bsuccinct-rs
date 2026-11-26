@@ -501,11 +501,13 @@ struct ThreadBuilder<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: Seed
 
     /// Values used by committed choices.
     used_values: SC::UsedValues,
+
     /// Next value to remove from `used_values`.
     value_to_clear: usize,
 
     /// Priority queue of the buckets in the window.
     candidates_to_active: BinaryHeap<(BE::Value, Reverse<usize>)>,    // (value, bucket)
+
     /// Buckets present in `candidates_to_active` (to allow fast membership tests).
     in_candidates_to_active: CyclicSet<{MAX_WINDOW_SIZE/64}>,
 
@@ -688,11 +690,15 @@ struct W1ThreadBuilder<'k, C: Core, SC: SeedChooser, SS: SeedSize> {
 
     /// Values used by committed choices.
     used_values: SC::UsedValues,
+
     /// Next value to remove from `used_values`.
     value_to_clear: usize,
 
     /// Part of the seeds array filled by this thread.
     seeds: &'k mut [SS::VecElement],
+
+    /// Number of slots occupied by values greater than value_to_clear
+    occupied_slots: usize
 }
 
 impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> {
@@ -708,6 +714,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
             value_to_clear: 0,
             bucket_begin: &conf.bucket_begin[buckets.start..buckets.end+1],
             seeds,
+            occupied_slots: 0
         }
     }
 
@@ -717,10 +724,11 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
         if !self.find_nonempty() { return; }
         self.value_to_clear = self.slice_begin(self.bucket_nr);
         while self.bucket_nr < self.buckets_num {
-            let bucket = self.bucket_nr;
-            let best_seed = self.best_seed(bucket);
-            if !SC::Core::BUMPING && best_seed == u16::MAX { return; }
-            unsafe{ self.conf.seed_size.set_seed(self.seeds, bucket, best_seed) };
+            let best_seed = self.best_seed();
+            if SC::Core::BUMPING {
+                if best_seed != 0 { self.occupied_slots += self.bucket_size(); }
+            } else if best_seed == u16::MAX { return; }
+            unsafe{ self.conf.seed_size.set_seed(self.seeds, self.bucket_nr, best_seed) };
             self.bucket_nr += 1;
             if !self.find_nonempty() { return; }
             self.clear_used();
@@ -732,7 +740,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
     #[inline]
     fn find_nonempty(&mut self) -> bool {
         while self.bucket_nr < self.buckets_num {
-            if !self.bucket_is_empty(self.bucket_nr) { return true; }
+            if !self.bucket_is_empty() { return true; }
             self.bucket_nr += 1;
         }
         false
@@ -749,6 +757,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
     pub fn clear_used(&mut self) {
         let end = self.slice_begin(self.bucket_nr);
         while self.value_to_clear != end {
+            self.occupied_slots -= self.conf.seed_chooser.used_at(&self.used_values, self.value_to_clear) as usize;
             self.conf.seed_chooser.clear_used(&mut self.used_values, self.value_to_clear);
             self.value_to_clear += 1;
         }
@@ -762,14 +771,21 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
 
     /// Returns the best seed for the given bucket (`0` means that the bucket is bumped).
     #[inline(always)]
-    fn best_seed(&mut self, bucket_nr: usize) -> u16 {
-        let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
-        self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), bucket_nr, self.bucket_nr)
+    fn best_seed(&mut self) -> u16 {
+        let keys = &self.conf.keys[self.bucket_begin[self.bucket_nr]..self.bucket_begin[self.bucket_nr+1]];
+        self.conf.seed_chooser.best_w1_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), self.bucket_nr, self.occupied_slots)
+        //self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), self.bucket_nr, self.bucket_nr)
     }
 
     /// Returns `true` if the given `bucket_nr` is empty (contains no keys).
     #[inline]
-    pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
-        self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
+    pub(crate) fn bucket_is_empty(&self) -> bool {
+        self.bucket_begin[self.bucket_nr+1] == self.bucket_begin[self.bucket_nr]
+    }
+
+    /// Returns `true` if the given `bucket_nr` is empty (contains no keys).
+    #[inline]
+    pub(crate) fn bucket_size(&self) -> usize {
+        self.bucket_begin[self.bucket_nr+1] - self.bucket_begin[self.bucket_nr]
     }
 }

@@ -631,6 +631,16 @@ impl KSeedEvaluator for SumOfLogValuesFEval {
         }
         ComparableF64(result)
     }
+    
+    type BucketDataW1 = ();
+    
+    fn for_bucket_w1<C: Core>(&self, _bucket_nr: usize, _core: &C) -> Self::BucketDataW1 {
+        todo!()
+    }
+    
+    fn eval_and_remove_w1(&self, _k: u16, _values_used_by_seed: &[usize], _free_values: &mut FreeValueMultiSetU16, _bucket_data: Self::BucketDataW1) -> Self::Value {
+        todo!()
+    }
 }
 
 
