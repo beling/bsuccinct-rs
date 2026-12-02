@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{fmph::SeedSize, phast::{ComparableF64, Core, SeedChooser, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1}}};
+use crate::{fmph::SeedSize, phast::{ComparableF64, Core, SeedChooser, SeedChooserBase, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1}}};
 
 /// Evaluate (harness of) seed for (1-)perfect function.
 /// Seed with the lowest value is used.
@@ -288,6 +288,24 @@ impl SeedChooserCore for SeedOnlyCore {
 #[derive(Clone, Copy)]
 pub struct SeedOnly<SE: SeedEvaluator = ProdOfValues>(pub SE);
 
+/// [`SeedChooserBase`] implementation for [`SeedOnly`]; it does not depend on the seed evaluator `SE`.
+impl<SE: SeedEvaluator> SeedChooserBase for SeedOnly<SE> {
+
+    type Core = SeedOnlyCore;
+
+    type UsedValues = UsedValueSet;
+
+    #[inline(always)] fn core(&self) -> Self::Core { SeedOnlyCore }
+
+    #[inline] fn empty_used_values(&self) -> Self::UsedValues { Default::default() }
+
+    #[inline(always)] fn add_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.add(value); }
+
+    #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
+
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+}
+
 impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
 
     type SeedChooser = Self;
@@ -295,12 +313,6 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
     type SeedChooserW1 = Self;
 
     type BucketEvaluator = Weights;
-    
-    type Core = SeedOnlyCore;
-
-    type UsedValues = UsedValueSet;
-
-    #[inline(always)] fn core(&self) -> Self::Core { SeedOnlyCore }
 
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
         *self
@@ -313,14 +325,6 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
     fn bucket_evaluator(&self, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         self.0.bucket_evaluator(bits_per_seed, slice_len)
     }
-
-    #[inline] fn empty_used_values(&self) -> Self::UsedValues { Default::default() }
-
-    #[inline(always)] fn add_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.add(value); }
-
-    #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
-
-    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
 
     /// Returns the slice length recommended by the seed evaluator `SE`.
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {
@@ -378,17 +382,14 @@ impl SeedChooserCore for SeedNoBumpCore {
 #[derive(Clone, Copy)]
 pub struct SeedOnlyNoBump<SE: SeedEvaluator = ProdOfValues>(pub SE);
 
-impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
+/// [`SeedChooserBase`] implementation for [`SeedOnlyNoBump`]; it does not depend on the seed evaluator `SE`.
+impl<SE: SeedEvaluator> SeedChooserBase for SeedOnlyNoBump<SE> {
 
-    type SeedChooser = Self;
-
-    type SeedChooserW1 = Self;
-
-    type BucketEvaluator = Weights;
-    
     type Core = SeedNoBumpCore;
 
     type UsedValues = UsedValueSet;
+
+    #[inline(always)] fn core(&self) -> Self::Core { SeedNoBumpCore }
 
     #[inline] fn empty_used_values(&self) -> Self::UsedValues { Default::default() }
 
@@ -397,8 +398,15 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+}
 
-    #[inline(always)] fn core(&self) -> Self::Core { SeedNoBumpCore }
+impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
+
+    type SeedChooser = Self;
+
+    type SeedChooserW1 = Self;
+
+    type BucketEvaluator = Weights;
 
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
         *self

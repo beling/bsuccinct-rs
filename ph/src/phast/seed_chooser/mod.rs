@@ -68,44 +68,22 @@ pub trait SeedChooserCore: Copy {
     fn read(input: &mut dyn io::Read) -> io::Result<Self>;
 }
 
-/// Configuration and factory which provides
-/// a seed chooser (that chooses best seed in the bucket),
-/// a seed chooser for the W=1 construction and
-/// a bucket evaluator (which compares buckets, for choosing the best one).
-/// It affects the trade-off between size and evaluation and construction time.
-pub trait SeedChooserConf: Clone + Sync {
+/// Part of a seed chooser which is independent of the construction method:
+/// the core stored in a function, the values used by the already-processed buckets
+/// and the evaluation of the chooser.
+pub trait SeedChooserBase: Clone + Sync {
 
-    type SeedChooser: SeedChooser<Core = Self::Core>;
-
-    type SeedChooserW1: SeedChooserW1<Core = Self::Core>;
-
-    type BucketEvaluator: BucketEvaluator;
-
+    /// The part of the seed chooser that is stored in a function
+    /// and needed only at evaluation time.
     type Core: SeedChooserCore;
 
+    /// Type of the structure for recording the values used by the keys
+    /// whose buckets have already been processed.
     type UsedValues: Send;
 
     /// Returns the part of the seed chooser that is stored in a function
     /// and needed only at evaluation time.
     fn core(&self) -> Self::Core;
-
-    /// Returns the seed chooser that chooses the best seed for a bucket,
-    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
-    fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser;
-
-    /// Returns bucket evaluator which compares buckets (for choosing the best one),
-    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
-    fn bucket_evaluator(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::BucketEvaluator;
-
-    /// Returns the seed chooser that chooses the best seed for a bucket (for W=1 construction),
-    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
-    fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1;
-
-    /// Returns bucket evaluator and seed chooser for given `bits_per_seed`, `slice_len` and `loading_factor_1000`;
-    /// a convenience method combining [`Self::bucket_evaluator`] and [`Self::seed_chooser`].
-    #[inline] fn evaluators(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> (Self::BucketEvaluator, Self::SeedChooser) {
-        (self.bucket_evaluator(bits_per_seed, slice_len, loading_factor_1000), self.seed_chooser(bits_per_seed, slice_len, loading_factor_1000))
-    }
 
     /// Returns maximum number of keys mapped to each output value; `k` of `k`-perfect function.
     #[inline(always)] fn k(&self) -> u16 { self.core().k() }
@@ -125,6 +103,63 @@ pub trait SeedChooserConf: Clone + Sync {
     /// Number of occupied slots at `value`, from `0` to `k`.
     fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16;
 
+    /// Returns output range of minimal (perfect or k-perfect) function for given number of keys.
+    #[inline(always)] fn minimal_output_range(&self, num_of_keys: usize) -> usize { self.core().minimal_output_range(num_of_keys) }
+
+    /// Returns output range of (perfect or k-perfect) function for given number of keys and 1000*loading factor.
+    #[inline(always)] fn output_range(&self, number_of_keys: usize, loading_factor_1000: u16) -> usize {
+        self.core().output_range(number_of_keys, loading_factor_1000)
+    }
+
+    /// How much the chooser can add to value over slice length.
+    #[inline(always)] fn extra_shift(&self, bits_per_seed: u8) -> u16 { self.core().extra_shift(bits_per_seed) }
+
+    /// Returns function value for given primary code and seed.
+    #[inline(always)]
+    fn f<C: Core>(&self, primary_code: u64, seed: u16, conf: &C) -> usize {
+        self.core().f::<C>(primary_code, seed, conf)
+    }
+
+    #[inline(always)]
+    fn try_f<SS, C>(&self, seed_size: SS, seeds: &[SS::VecElement], primary_code: u64, conf: &C) -> Option<usize> where SS: SeedSize, C: Core {
+        self.core().try_f::<SS, C>(seed_size, seeds, primary_code, conf)
+    }
+}
+
+/// Configuration and factory which provides
+/// a seed chooser (that chooses best seed in the bucket),
+/// a seed chooser for the W=1 construction and
+/// a bucket evaluator (which compares buckets, for choosing the best one).
+/// It affects the trade-off between size and evaluation and construction time.
+pub trait SeedChooserConf: SeedChooserBase {
+
+    /// The seed chooser that chooses the best seed in the bucket during the windowed construction.
+    type SeedChooser: SeedChooser<Core = Self::Core>;
+
+    /// The seed chooser that chooses the best seed in the bucket during the W=1 construction.
+    type SeedChooserW1: SeedChooserW1<Core = Self::Core>;
+
+    /// Evaluator which compares buckets (for choosing the best one).
+    type BucketEvaluator: BucketEvaluator;
+
+    /// Returns the seed chooser that chooses the best seed for a bucket,
+    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
+    fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser;
+
+    /// Returns bucket evaluator which compares buckets (for choosing the best one),
+    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
+    fn bucket_evaluator(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::BucketEvaluator;
+
+    /// Returns the seed chooser that chooses the best seed for a bucket (for W=1 construction),
+    /// during construction for given `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
+    fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1;
+
+    /// Returns bucket evaluator and seed chooser for given `bits_per_seed`, `slice_len` and `loading_factor_1000`;
+    /// a convenience method combining [`Self::bucket_evaluator`] and [`Self::seed_chooser`].
+    #[inline] fn evaluators(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> (Self::BucketEvaluator, Self::SeedChooser) {
+        (self.bucket_evaluator(bits_per_seed, slice_len, loading_factor_1000), self.seed_chooser(bits_per_seed, slice_len, loading_factor_1000))
+    }
+
     /// Returns slice length suitable to given `output_range`, `bits_per_seed` and `preferred_slice_len`.
     /// 
     /// Usually it returns `preferred_slice_len` (if its not `0`; `0` is for chooser-dependent default)
@@ -142,17 +177,6 @@ pub trait SeedChooserConf: Clone + Sync {
         };
         if preferred_slice_len != 0 { max_res.min(preferred_slice_len) } else { max_res }
     }
-
-    /// Returns output range of minimal (perfect or k-perfect) function for given number of keys.
-    #[inline(always)] fn minimal_output_range(&self, num_of_keys: usize) -> usize { self.core().minimal_output_range(num_of_keys) }
-
-    /// Returns output range of (perfect or k-perfect) function for given number of keys and 1000*loading factor.
-    #[inline(always)] fn output_range(&self, number_of_keys: usize, loading_factor_1000: u16) -> usize {
-        self.core().output_range(number_of_keys, loading_factor_1000)
-    }
-
-    /// How much the chooser can add to value over slice length.
-    #[inline(always)] fn extra_shift(&self, bits_per_seed: u8) -> u16 { self.core().extra_shift(bits_per_seed) }
 
     fn generic_f_core<P: Placement>(&self, output_range: usize, num_of_keys: usize, bits_per_seed: u8, bucket_size_100: u32, preferred_slice_len: u16) -> GenericCore<P> {
         GenericCore::new(output_range, num_of_keys, bucket_size_100, self.slice_len(output_range, bits_per_seed, preferred_slice_len), self.extra_shift(bits_per_seed))
@@ -173,22 +197,11 @@ pub trait SeedChooserConf: Clone + Sync {
     #[inline(always)] fn f_core_lf<CC: CoreConf>(&self, num_of_keys: usize, loading_factor_1000: u16, core: &CC, bits_per_seed: u8) -> CC::Core {
         self.f_core(self.output_range(num_of_keys, loading_factor_1000), num_of_keys, core, bits_per_seed)
     }
-
-    /// Returns function value for given primary code and seed.
-    #[inline(always)]
-    fn f<C: Core>(&self, primary_code: u64, seed: u16, conf: &C) -> usize {
-        self.core().f::<C>(primary_code, seed, conf)
-    }
-
-    #[inline(always)]
-    fn try_f<SS, C>(&self, seed_size: SS, seeds: &[SS::VecElement], primary_code: u64, conf: &C) -> Option<usize> where SS: SeedSize, C: Core {
-        self.core().try_f::<SS, C>(seed_size, seeds, primary_code, conf)
-    }
 }
 
 /// Chooses best seed in the bucket (see [`Self::best_seed`]).
 /// It affects the trade-off between size and evaluation and construction time.
-pub trait SeedChooser: SeedChooserConf {
+pub trait SeedChooser: SeedChooserBase {
 
     /// Returns best seed to store in the seeds array.
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
@@ -198,7 +211,7 @@ pub trait SeedChooser: SeedChooserConf {
 
 /// Chooses best seed in the bucket (see [`Self::best_w1_seed`]) during building with W=1.
 /// It affects the trade-off between size and evaluation and construction time.
-pub trait SeedChooserW1: SeedChooserConf {
+pub trait SeedChooserW1: SeedChooserBase {
 
     /// Returns best seed to store in the seeds array, for building with window of size 1.
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
@@ -206,14 +219,8 @@ pub trait SeedChooserW1: SeedChooserConf {
     fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, occupied_slots: usize) -> u16;
 }
 
-/// `SeedChooserConf` implementation which overrides the bucket evaluator of `SC` with `BE`.
-/// It allows using a non-default bucket evaluator where an implementation of [`SeedChooserConf`] is required.
-impl<SC: SeedChooserConf, BE: BucketEvaluator> SeedChooserConf for (SC, BE) {
-    type SeedChooser = SC::SeedChooser;
-
-    type SeedChooserW1 = SC::SeedChooserW1;
-
-    type BucketEvaluator = BE;
+/// [`SeedChooserBase`] implementation which delegates to the wrapped seed chooser `SC`.
+impl<SC: SeedChooserBase, BE: BucketEvaluator> SeedChooserBase for (SC, BE) {
 
     type Core = SC::Core;
 
@@ -221,18 +228,6 @@ impl<SC: SeedChooserConf, BE: BucketEvaluator> SeedChooserConf for (SC, BE) {
 
     #[inline(always)] fn core(&self) -> Self::Core {
         self.0.core()
-    }
-
-    #[inline(always)] fn bucket_evaluator(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::BucketEvaluator {
-        self.1.clone()
-    }
-
-    #[inline(always)] fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser {
-        self.0.seed_chooser(bits_per_seed, slice_len, loading_factor_1000)
-    }
-    
-    #[inline(always)] fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1 {
-        self.0.seed_chooser_w1(bits_per_seed, slice_len, loading_factor_1000)
     }
 
     #[inline(always)] fn empty_used_values(&self) -> Self::UsedValues {
@@ -249,6 +244,28 @@ impl<SC: SeedChooserConf, BE: BucketEvaluator> SeedChooserConf for (SC, BE) {
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 {
         self.0.used_at(used_values, value)
+    }
+}
+
+/// `SeedChooserConf` implementation which overrides the bucket evaluator of `SC` with `BE`.
+/// It allows using a non-default bucket evaluator where an implementation of [`SeedChooserConf`] is required.
+impl<SC: SeedChooserConf, BE: BucketEvaluator> SeedChooserConf for (SC, BE) {
+    type SeedChooser = SC::SeedChooser;
+
+    type SeedChooserW1 = SC::SeedChooserW1;
+
+    type BucketEvaluator = BE;
+
+    #[inline(always)] fn bucket_evaluator(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::BucketEvaluator {
+        self.1.clone()
+    }
+
+    #[inline(always)] fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser {
+        self.0.seed_chooser(bits_per_seed, slice_len, loading_factor_1000)
+    }
+    
+    #[inline(always)] fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1 {
+        self.0.seed_chooser_w1(bits_per_seed, slice_len, loading_factor_1000)
     }
 
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {

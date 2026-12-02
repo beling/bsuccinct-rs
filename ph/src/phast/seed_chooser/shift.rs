@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::phast::{SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
+use crate::phast::{SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
 use super::SeedChooser;
 
 /// Returns whether two (or more) keys share the same value
@@ -74,6 +74,24 @@ impl SeedChooserCore for ShiftCore {
 pub struct ShiftOnly;
 
 
+/// [`SeedChooserBase`] implementation for [`ShiftOnly`].
+impl SeedChooserBase for ShiftOnly {
+
+    type Core = ShiftCore;
+
+    type UsedValues = UsedValueSetLarge;
+
+    #[inline(always)] fn core(&self) -> Self::Core { ShiftCore }
+
+    #[inline] fn empty_used_values(&self) -> Self::UsedValues { Default::default() }
+
+    #[inline(always)] fn add_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.add(value); }
+
+    #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
+
+    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
+}
+
 impl SeedChooserConf for ShiftOnly {
 
     type SeedChooser = Self;
@@ -81,8 +99,6 @@ impl SeedChooserConf for ShiftOnly {
     type SeedChooserW1 = Self;
 
     type BucketEvaluator = Weights;
-
-    type UsedValues = UsedValueSetLarge;
     
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
         *self
@@ -91,10 +107,6 @@ impl SeedChooserConf for ShiftOnly {
     #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
-
-    type Core = ShiftCore;
-
-    #[inline(always)] fn core(&self) -> Self::Core { ShiftCore }
 
     /// Returns the bucket-evaluator weights tuned for [`ShiftOnly`]
     /// and given `bits_per_seed` and `slice_len`.
@@ -158,14 +170,6 @@ impl SeedChooserConf for ShiftOnly {
             }
         });
     }   // TODO these are tuned for WINDOW_SIZE=256
-
-    #[inline] fn empty_used_values(&self) -> Self::UsedValues { Default::default() }
-
-    #[inline(always)] fn add_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.add(value); }
-
-    #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
-
-    #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
 
     #[allow(clippy::match_overlapping_arm)] // ranges overlap on purpose: the first matching arm has the priority
     #[inline(always)] fn slice_len(&self, output_range: usize, bits_per_seed: u8, preferred_slice_len: u16) -> u16 {
