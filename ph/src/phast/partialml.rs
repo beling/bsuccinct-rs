@@ -304,7 +304,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S: BuildSeededHasher> PartialM
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::phast::{Partial, ProdOfValues, SeedChooserBase, SeedOnly, SeedOnlyK};
+    use crate::phast::{Partial, ProdOfValues, SeedOnly, SeedOnlyK};
     use crate::utils::{verify_partial_kphf, verify_partial_phf};
 
     use super::*;

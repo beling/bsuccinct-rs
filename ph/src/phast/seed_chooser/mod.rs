@@ -103,14 +103,6 @@ pub trait SeedChooserBase: Clone + Sync {
     /// Number of occupied slots at `value`, from `0` to `k`.
     fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16;
 
-    /// Returns output range of minimal (perfect or k-perfect) function for given number of keys.
-    #[inline(always)] fn minimal_output_range(&self, num_of_keys: usize) -> usize { self.core().minimal_output_range(num_of_keys) }
-
-    /// Returns output range of (perfect or k-perfect) function for given number of keys and 1000*loading factor.
-    #[inline(always)] fn output_range(&self, number_of_keys: usize, loading_factor_1000: u16) -> usize {
-        self.core().output_range(number_of_keys, loading_factor_1000)
-    }
-
     /// How much the chooser can add to value over slice length.
     #[inline(always)] fn extra_shift(&self, bits_per_seed: u8) -> u16 { self.core().extra_shift(bits_per_seed) }
 
@@ -119,17 +111,13 @@ pub trait SeedChooserBase: Clone + Sync {
     fn f<C: Core>(&self, primary_code: u64, seed: u16, conf: &C) -> usize {
         self.core().f::<C>(primary_code, seed, conf)
     }
-
-    #[inline(always)]
-    fn try_f<SS, C>(&self, seed_size: SS, seeds: &[SS::VecElement], primary_code: u64, conf: &C) -> Option<usize> where SS: SeedSize, C: Core {
-        self.core().try_f::<SS, C>(seed_size, seeds, primary_code, conf)
-    }
 }
 
 /// Configuration and factory which provides
 /// a seed chooser (that chooses best seed in the bucket),
 /// a seed chooser for the W=1 construction and
 /// a bucket evaluator (which compares buckets, for choosing the best one).
+/// It also computes the output range and the slice length for given parameters.
 /// It affects the trade-off between size and evaluation and construction time.
 pub trait SeedChooserConf: SeedChooserBase {
 
@@ -158,6 +146,14 @@ pub trait SeedChooserConf: SeedChooserBase {
     /// a convenience method combining [`Self::bucket_evaluator`] and [`Self::seed_chooser`].
     #[inline] fn evaluators(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> (Self::BucketEvaluator, Self::SeedChooser) {
         (self.bucket_evaluator(bits_per_seed, slice_len, loading_factor_1000), self.seed_chooser(bits_per_seed, slice_len, loading_factor_1000))
+    }
+
+    /// Returns output range of minimal (perfect or k-perfect) function for given number of keys.
+    #[inline(always)] fn minimal_output_range(&self, num_of_keys: usize) -> usize { self.core().minimal_output_range(num_of_keys) }
+
+    /// Returns output range of (perfect or k-perfect) function for given number of keys and 1000*loading factor.
+    #[inline(always)] fn output_range(&self, number_of_keys: usize, loading_factor_1000: u16) -> usize {
+        self.core().output_range(number_of_keys, loading_factor_1000)
     }
 
     /// Returns slice length suitable to given `output_range`, `bits_per_seed` and `preferred_slice_len`.

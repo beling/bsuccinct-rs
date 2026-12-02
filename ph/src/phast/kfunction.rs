@@ -2,7 +2,7 @@
 
 use std::{hash::Hash, io};
 
-use crate::{phast::{CoreConf, Generic, ProdOfValues, SeedChooserCore, SeedOnly, SeedOnlyCore, SeedOnlyK, SeedOnlyKCore, conf::{Conf, Core}, function::{Level, SeedEx, build_level_mt, build_level_st, hash_all_par}, seed_chooser::{SeedChooserBase, SeedChooserConf}}, seeds::{Bits8, SeedSize}};
+use crate::{phast::{CoreConf, Generic, ProdOfValues, SeedChooserCore, SeedOnly, SeedOnlyCore, SeedOnlyK, SeedOnlyKCore, conf::{Conf, Core}, function::{Level, SeedEx, build_level_mt, build_level_st, hash_all_par}, seed_chooser::SeedChooserConf}, seeds::{Bits8, SeedSize}};
 use super::{builder::{build_mt, build_st}, conf::GenericCore, CompressedArray, DefaultCompressedArray};
 use binout::{Serializer, VByte};
 use bitm::BitAccess;
