@@ -198,49 +198,6 @@ impl<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooser> BuildConf<
     }
 }
 
-/// Read-only configuration of the W=1 construction, which processes the buckets
-/// in the order of increasing indexes (the window contains only one bucket).
-///
-/// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
-/// and the bucket evaluator, which are not needed when the window has a fixed size of one.
-pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
-    /// Core used to map key hashes to buckets, slices and values.
-    core: C,
-    /// Sorted array of key hashes.
-    keys: &'k [u64],
-    /// `bucket_begin[i]` is the index of the first key of bucket `i` in `keys`.
-    bucket_begin: Box<[usize]>,
-    /// Seed chooser used to choose seeds for buckets.
-    pub(crate) seed_chooser: SC,
-    /// Seed size.
-    seed_size: SS
-}
-
-impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
-    /// Constructs `W1BuildConf` and a zeroed vector of seeds;
-    /// `bucket_begin` contains the begin indexes of the buckets in `keys`.
-    #[inline]
-    pub fn new(keys: &'k [u64], core: C, seed_size: SS, bucket_begin: Box<[usize]>, seed_chooser: SC) -> (Self, Box<[SS::VecElement]>) {
-        let seeds = core.new_seeds_vec(seed_size);
-        (Self {
-            core,
-            keys,
-            bucket_begin,
-            seed_chooser,
-            seed_size
-        }, seeds)
-    }
-
-    /// Calculates number of unassigned keys.
-    pub fn bumped_len(&self, seeds: &[SS::VecElement]) -> usize {
-        if !SC::Core::BUMPING { return 0; }
-        (0..self.bucket_begin.len()-1)
-            .filter(|bucket| unsafe{ self.seed_size.get_seed(seeds, *bucket) } == 0)
-            .map(|bucket| self.bucket_begin[bucket+1] - self.bucket_begin[bucket])
-            .sum()
-    }
-}
-
 /// Returns the gap size, i.e. number of buckets that separates regions
 /// filled by the concurrent threads during the multi-threaded construction.
 #[inline] fn gap_for(effective_slice_len: u16, bucket_num: usize, output_range: usize) -> usize {
@@ -283,21 +240,6 @@ where C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize
 {
     let (builder, mut seeds) = BuildConf::new(keys, conf, seed_size, WINDOW_SIZE, evaluator, bucket_begin_st(keys, &conf), seed_chooser);
     ThreadBuilder::<C, SC, _, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds).build();
-    (seeds, builder)
-}
-
-/// Assign seeds to all non-empty buckets using the W=1 construction,
-/// which processes the buckets in the order of increasing indexes, and a single thread.
-/// Returns the seeds and the build configuration.
-#[inline(always)]
-pub(crate) fn build_w1_st<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC)
--> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
-where C: Core, SC: SeedChooser, SS: SeedSize
-{
-    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin_st(keys, &conf), seed_chooser);
-    let mut tb = W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds);
-    tb.build();
-    if SC::Core::BUMPING { debug_assert!(tb.finished()); }
     (seeds, builder)
 }
 
@@ -350,53 +292,6 @@ where C: Core + Sync, SC: SeedChooser, BE: BucketEvaluator + Sync, BE::Value: Se
         thread_builders[prev].buckets_num += gap;
         thread_builders[prev].build();
     }
-    drop(thread_builders);
-    (seeds, builder)
-}
-
-/// Assign seeds to all non-empty buckets using the W=1 construction,
-/// which processes the buckets in the order of increasing indexes, and up to `threads_num` threads.
-/// Returns the seeds and the build configuration.
-pub(crate) fn build_w1_mt<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC, threads_num: usize)
- -> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
-where C: Core + Sync, SC: SeedChooser, SS: SeedSize
-{
-    let threads_num = threads_num.min(rayon::current_num_threads()).min(conf.buckets_num() / 4096).max(1);
-    if threads_num == 1 {
-        return build_w1_st(keys, conf, seed_size, seed_chooser);
-    }
-    let bucket_begin = bucket_begin_mt(keys, &conf, threads_num);   // moving down makes program slower
-    let chunk_size = SS::VEC_ELEMENT_BIT_SIZE >> seed_size.into().trailing_zeros();
-    // keys_per_thread = buckets number / max_threads rounded to multiple of chunk_size
-    let buckets_per_thread = ((conf.buckets_num() + (threads_num*chunk_size)/2) / (threads_num*chunk_size)) * chunk_size;
-    let seed_words_per_thread = buckets_per_thread * seed_size.into() as usize / SS::VEC_ELEMENT_BIT_SIZE;
-    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin, seed_chooser);
-    let mut thread_builders = Vec::with_capacity(threads_num);
-    let mut bucket_begin = 0;
-    let mut remaining_seeds = &mut seeds[..];
-    let gap = gap_for(conf.slice_len() + builder.seed_chooser.extra_shift(seed_size.into()),
-        conf.buckets_num(), conf.output_range(builder.seed_chooser.core(), seed_size.into()));
-    for _ in 0..threads_num-1 {
-        let seeds;
-        (seeds, remaining_seeds) = remaining_seeds.split_at_mut(seed_words_per_thread);
-        thread_builders.push(W1ThreadBuilder::new(&builder, bucket_begin..bucket_begin+buckets_per_thread, gap, seeds));
-        bucket_begin += buckets_per_thread;
-    }
-    thread_builders.push(W1ThreadBuilder::<C, SC, _>::new(&builder, bucket_begin..conf.buckets_num(), 0, remaining_seeds));
-    thread_builders.par_iter_mut().for_each(W1ThreadBuilder::<C, SC, _>::build);
-    for next in 1..thread_builders.len() {
-        let prev = next-1;
-        for bucket in 0..gap {
-            let seed = unsafe{ seed_size.get_seed(thread_builders[next].seeds, bucket) } as u16;
-            if SC::Core::BUMPING && seed == 0 { continue; }
-            for key in &builder.keys[thread_builders[next].bucket_begin[bucket]..thread_builders[next].bucket_begin[bucket+1]] {
-                builder.seed_chooser.add_used(&mut thread_builders[prev].used_values, builder.seed_chooser.f(*key, seed, &builder.core));
-            }
-        }
-        thread_builders[prev].buckets_num += gap;
-        thread_builders[prev].build();
-    }
-    if SC::Core::BUMPING { debug_assert!(thread_builders.iter().all(|tb| tb.finished())); }
     drop(thread_builders);
     (seeds, builder)
 }
@@ -631,6 +526,114 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
         self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
     }
+}
+
+
+
+
+/// Read-only configuration of the W=1 construction, which processes the buckets
+/// in the order of increasing indexes (the window contains only one bucket).
+///
+/// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
+/// and the bucket evaluator, which are not needed when the window has a fixed size of one.
+pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
+    /// Core used to map key hashes to buckets, slices and values.
+    core: C,
+    /// Sorted array of key hashes.
+    keys: &'k [u64],
+    /// `bucket_begin[i]` is the index of the first key of bucket `i` in `keys`.
+    bucket_begin: Box<[usize]>,
+    /// Seed chooser used to choose seeds for buckets.
+    pub(crate) seed_chooser: SC,
+    /// Seed size.
+    seed_size: SS
+}
+
+impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
+    /// Constructs `W1BuildConf` and a zeroed vector of seeds;
+    /// `bucket_begin` contains the begin indexes of the buckets in `keys`.
+    #[inline]
+    pub fn new(keys: &'k [u64], core: C, seed_size: SS, bucket_begin: Box<[usize]>, seed_chooser: SC) -> (Self, Box<[SS::VecElement]>) {
+        let seeds = core.new_seeds_vec(seed_size);
+        (Self {
+            core,
+            keys,
+            bucket_begin,
+            seed_chooser,
+            seed_size
+        }, seeds)
+    }
+
+    /// Calculates number of unassigned keys.
+    pub fn bumped_len(&self, seeds: &[SS::VecElement]) -> usize {
+        if !SC::Core::BUMPING { return 0; }
+        (0..self.bucket_begin.len()-1)
+            .filter(|bucket| unsafe{ self.seed_size.get_seed(seeds, *bucket) } == 0)
+            .map(|bucket| self.bucket_begin[bucket+1] - self.bucket_begin[bucket])
+            .sum()
+    }
+}
+
+/// Assign seeds to all non-empty buckets using the W=1 construction,
+/// which processes the buckets in the order of increasing indexes, and a single thread.
+/// Returns the seeds and the build configuration.
+#[inline(always)]
+pub(crate) fn build_w1_st<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC)
+-> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
+where C: Core, SC: SeedChooser, SS: SeedSize
+{
+    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin_st(keys, &conf), seed_chooser);
+    let mut tb = W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds);
+    tb.build();
+    if SC::Core::BUMPING { debug_assert!(tb.finished()); }
+    (seeds, builder)
+}
+
+/// Assign seeds to all non-empty buckets using the W=1 construction,
+/// which processes the buckets in the order of increasing indexes, and up to `threads_num` threads.
+/// Returns the seeds and the build configuration.
+pub(crate) fn build_w1_mt<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC, threads_num: usize)
+ -> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
+where C: Core + Sync, SC: SeedChooser, SS: SeedSize
+{
+    let threads_num = threads_num.min(rayon::current_num_threads()).min(conf.buckets_num() / 4096).max(1);
+    if threads_num == 1 {
+        return build_w1_st(keys, conf, seed_size, seed_chooser);
+    }
+    let bucket_begin = bucket_begin_mt(keys, &conf, threads_num);   // moving down makes program slower
+    let chunk_size = SS::VEC_ELEMENT_BIT_SIZE >> seed_size.into().trailing_zeros();
+    // keys_per_thread = buckets number / max_threads rounded to multiple of chunk_size
+    let buckets_per_thread = ((conf.buckets_num() + (threads_num*chunk_size)/2) / (threads_num*chunk_size)) * chunk_size;
+    let seed_words_per_thread = buckets_per_thread * seed_size.into() as usize / SS::VEC_ELEMENT_BIT_SIZE;
+    let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin, seed_chooser);
+    let mut thread_builders = Vec::with_capacity(threads_num);
+    let mut bucket_begin = 0;
+    let mut remaining_seeds = &mut seeds[..];
+    let gap = gap_for(conf.slice_len() + builder.seed_chooser.extra_shift(seed_size.into()),
+        conf.buckets_num(), conf.output_range(builder.seed_chooser.core(), seed_size.into()));
+    for _ in 0..threads_num-1 {
+        let seeds;
+        (seeds, remaining_seeds) = remaining_seeds.split_at_mut(seed_words_per_thread);
+        thread_builders.push(W1ThreadBuilder::new(&builder, bucket_begin..bucket_begin+buckets_per_thread, gap, seeds));
+        bucket_begin += buckets_per_thread;
+    }
+    thread_builders.push(W1ThreadBuilder::<C, SC, _>::new(&builder, bucket_begin..conf.buckets_num(), 0, remaining_seeds));
+    thread_builders.par_iter_mut().for_each(W1ThreadBuilder::<C, SC, _>::build);
+    for next in 1..thread_builders.len() {
+        let prev = next-1;
+        for bucket in 0..gap {
+            let seed = unsafe{ seed_size.get_seed(thread_builders[next].seeds, bucket) } as u16;
+            if SC::Core::BUMPING && seed == 0 { continue; }
+            for key in &builder.keys[thread_builders[next].bucket_begin[bucket]..thread_builders[next].bucket_begin[bucket+1]] {
+                builder.seed_chooser.add_used(&mut thread_builders[prev].used_values, builder.seed_chooser.f(*key, seed, &builder.core));
+            }
+        }
+        thread_builders[prev].buckets_num += gap;
+        thread_builders[prev].build();
+    }
+    if SC::Core::BUMPING { debug_assert!(thread_builders.iter().all(|tb| tb.finished())); }
+    drop(thread_builders);
+    (seeds, builder)
 }
 
 /// Data stored by each thread during the W=1 construction,
