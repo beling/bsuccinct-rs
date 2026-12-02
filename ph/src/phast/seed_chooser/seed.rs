@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{fmph::SeedSize, phast::{ComparableF64, Core, SeedChooser, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::SeedChooserConf}};
+use crate::{fmph::SeedSize, phast::{ComparableF64, Core, SeedChooser, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1}}};
 
 /// Evaluate (harness of) seed for (1-)perfect function.
 /// Seed with the lowest value is used.
@@ -292,6 +292,8 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
 
     type SeedChooser = Self;
 
+    type SeedChooserW1 = Self;
+
     type BucketEvaluator = Weights;
     
     type Core = SeedOnlyCore;
@@ -301,6 +303,10 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
     #[inline(always)] fn core(&self) -> Self::Core { SeedOnlyCore }
 
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
+        *self
+    }
+
+    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
@@ -342,6 +348,15 @@ impl<SE: SeedEvaluator> SeedChooser for SeedOnly<SE> {
     }
 }
 
+/// Chooses the seed exactly as [`SeedChooser::best_seed`] does,
+/// because [`SeedOnly`] does not use the window contents.
+impl<SE: SeedEvaluator> SeedChooserW1 for SeedOnly<SE> {
+    #[inline(always)]
+    fn best_w1_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        self.best_seed(used_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    }
+}
+
 /// `SeedChooserCore` that passes all seed bits to hash function and do not use shifting.
 /// It does not allow for bumping (each seed value is a real seed).
 #[derive(Clone, Copy)]
@@ -367,6 +382,8 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
 
     type SeedChooser = Self;
 
+    type SeedChooserW1 = Self;
+
     type BucketEvaluator = Weights;
     
     type Core = SeedNoBumpCore;
@@ -384,6 +401,10 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnlyNoBump<SE> {
     #[inline(always)] fn core(&self) -> Self::Core { SeedNoBumpCore }
 
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
+        *self
+    }
+
+    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
@@ -411,6 +432,15 @@ impl<SE: SeedEvaluator> SeedChooser for SeedOnlyNoBump<SE> {
             }
         };
         best_seed
+    }
+}
+
+/// Chooses the seed exactly as [`SeedChooser::best_seed`] does,
+/// because [`SeedOnlyNoBump`] does not use the window contents.
+impl<SE: SeedEvaluator> SeedChooserW1 for SeedOnlyNoBump<SE> {
+    #[inline(always)]
+    fn best_w1_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        self.best_seed(used_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
     }
 }
 

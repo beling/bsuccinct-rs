@@ -55,9 +55,9 @@ mod nbfunction;
 pub use nbfunction::NBFunction;
 
 mod seed_chooser;
-pub use seed_chooser::{SeedChooser, SeedChooserConf, SeedChooserCore, SeedEvaluator, ProdOfValues, SeedOnly, SeedOnlyCore, ShiftOnly, ShiftCore,
-    ShiftOnlyWrapped, ShiftOnlyProdWrapped, ShiftWrappedCore, ShiftSeedWrapped, ShiftSeedCore, SeedOnlyK, SeedOnlyKCore, KSeedEvaluator, ProdOfValuesKEval, SumOfValues,
-    KSeedEvaluatorConf, bucket_size_normalization_multiplier, space_lower_bound, ComparableF64, ProdCmp};
+pub use seed_chooser::{SeedChooser, SeedChooserConf, SeedChooserW1, SeedChooserCore, SeedEvaluator, ProdOfValues, SeedOnly, SeedOnlyCore, ShiftOnly, ShiftCore,
+    ShiftOnlyWrapped, ShiftOnlyProdWrapped, ShiftWrappedCore, ShiftSeedWrapped, ShiftSeedCore, SeedOnlyK, SeedOnlyKCore, KSeedEvaluator, KSeedEvaluatorW1, ProdOfValuesKEval,
+    ProdOfValuesKEvalW1, SumOfValues, KSeedEvaluatorConf, bucket_size_normalization_multiplier, space_lower_bound, ComparableF64, ProdCmp};
 
 /// Window size (in buckets) used during construction; must be a power of two.
 /// It is the maximum number of buckets held in the priority queue of already-processed buckets.

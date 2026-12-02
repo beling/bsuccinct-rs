@@ -4,7 +4,7 @@ use std::io;
 
 use binout::{AsIs, Serializer};
 
-use crate::phast::{SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::SeedChooserConf};
+use crate::phast::{SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
 use super::SeedChooser;
 
 
@@ -277,6 +277,8 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyWrapped<MULTIPLIER> {
 
     type SeedChooser = Self;
 
+    type SeedChooserW1 = Self;
+
     type BucketEvaluator = Weights;
 
     type Core = ShiftWrappedCore<MULTIPLIER>;
@@ -284,6 +286,10 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyWrapped<MULTIPLIER> {
     type UsedValues = UsedValueSet;
     
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
+        *self
+    }
+
+    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
@@ -407,6 +413,16 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftOnlyWrapped<MULTIPLIER> {
 }
 
 
+/// Chooses the seed exactly as [`SeedChooser::best_seed`] does:
+/// [`ShiftOnlyWrapped`] does not use the window contents.
+impl<const MULTIPLIER: u8> SeedChooserW1 for ShiftOnlyWrapped<MULTIPLIER> {
+    #[inline(always)]
+    fn best_w1_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        self.best_seed(used_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    }
+}
+
+
 #[derive(Clone, Copy)]
 pub struct ShiftSeedCore<const MULTIPLIER: u8>(pub u8);
 
@@ -450,6 +466,8 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftSeedWrapped<MULTIPLIER> {
 
     type SeedChooser = Self;
 
+    type SeedChooserW1 = Self;
+
     type BucketEvaluator = Weights;
 
     type Core = ShiftSeedCore<MULTIPLIER>;
@@ -459,6 +477,10 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftSeedWrapped<MULTIPLIER> {
     #[inline(always)] fn core(&self) -> Self::Core { ShiftSeedCore::<MULTIPLIER>(self.0) }
     
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
+        *self
+    }
+
+    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
@@ -488,7 +510,6 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftSeedWrapped<MULTIPLIER> {
 }
 
 impl<const MULTIPLIER: u8> SeedChooser for ShiftSeedWrapped<MULTIPLIER> {
-
 
     #[inline]
     fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, _bucket_nr: usize, _first_bucket_in_window: usize) -> u16 {
@@ -561,5 +582,10 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftSeedWrapped<MULTIPLIER> {
         }
     }
     
-    
+}
+
+impl<const MULTIPLIER: u8> SeedChooserW1 for ShiftSeedWrapped<MULTIPLIER> {
+    #[inline(always)] fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        Self::best_seed(&self, free_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    }
 }

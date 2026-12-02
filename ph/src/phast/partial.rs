@@ -3,7 +3,7 @@
 use dyn_size_of::GetSize;
 use voracious_radix_sort::RadixSort;
 
-use crate::{phast::{Conf, SeedChooser, SeedChooserConf, SeedChooserCore, SeedOnlyCore, builder::{BuildConf, W1BuildConf, build_mt, build_st, build_w1_mt, build_w1_st}, conf::{Core, CoreConf}, evaluator::BucketEvaluator, function::SeedEx}, seeds::SeedSize};
+use crate::{phast::{Conf, SeedChooser, SeedChooserConf, SeedChooserCore, SeedOnlyCore, builder::{BuildConf, W1BuildConf, build_mt, build_st, build_w1_mt, build_w1_st}, conf::{Core, CoreConf}, evaluator::BucketEvaluator, function::SeedEx, seed_chooser::SeedChooserW1}, seeds::SeedSize};
 use std::hash::{BuildHasher, Hash, RandomState};
 
 /// Map-or-bump function that assigns different numbers to some keys and `None` to other.
@@ -76,7 +76,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     pub fn with_hashes_bps_core_w1_sc_u<SC>(hashes: &mut [u64], seed_size: SS, core: C, seed_chooser: SC, loading_factor_1000: u16) -> (Self, usize)
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
         let (f, build_conf) = Self::build_w1_st(hashes, seed_size, core, (), seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)
@@ -87,7 +87,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_threads_sc_u<SC>(hashes: &mut [u64], seed_size: SS, core: C, threads_num: usize, seed_chooser: SC, loading_factor_1000: u16) -> (Self, usize)
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
         let (f, build_conf) = Self::build_w1_mt(hashes, seed_size, core, threads_num, (), seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)
@@ -97,7 +97,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_sc<SC>(hashes: &mut [u64], seed_size: SS, core: C, seed_chooser: SC, loading_factor_1000: u16) -> Self
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
         Self::build_w1_st(hashes, seed_size, core, (), seed_chooser).0
     }
 
@@ -105,7 +105,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_threads_sc<SC>(hashes: &mut [u64], seed_size: SS, core: C, threads_num: usize, seed_chooser: SC, loading_factor_1000: u16) -> Self
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
         Self::build_w1_mt(hashes, seed_size, core, threads_num, (), seed_chooser).0
     }
 
@@ -247,7 +247,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S> Partial<C, SS, SCC, S> {
 
     fn build_w1_st<'k, SC>(hashes: &'k mut [u64], seed_size: SS, core: C, hasher: S, seed_chooser: SC)
      -> (Self, W1BuildConf<'k, C, SS, SC>)
-        where SC: SeedChooser<Core=SCC>
+        where SC: SeedChooserW1<Core=SCC>
     {
         hashes.voracious_sort();
         let (seeds, build_conf) = build_w1_st(hashes, core, seed_size, seed_chooser.clone());
@@ -261,7 +261,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S> Partial<C, SS, SCC, S> {
 
     fn build_w1_mt<'k, SC>(hashes: &'k mut [u64], seed_size: SS, core: C, threads_num: usize, hasher: S, seed_chooser: SC)
      -> (Self, W1BuildConf<'k, C, SS, SC>)
-        where SC: SeedChooser<Core=SCC>
+        where SC: SeedChooserW1<Core=SCC>
     {
         if threads_num == 1 { return Self::build_w1_st(hashes, seed_size, core, hasher, seed_chooser); }
         hashes.voracious_mt_sort(threads_num);
@@ -328,7 +328,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S: BuildHasher> Partial<C, SS,
     {
         let mut hashes: Box<[_]> = keys.map(|k| conf.hasher.hash_one(k)).collect();
         let core = seed_chooser.f_core_lf(hashes.len(), conf.loading_factor_1000, &conf.core_conf, conf.bits_per_seed());
-        let seed_chooser = seed_chooser.seed_chooser(conf.seed_size.into(), core.slice_len(), conf.loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser_w1(conf.seed_size.into(), core.slice_len(), conf.loading_factor_1000);
         let (f, build_conf) = Self::build_w1_st(&mut hashes, conf.seed_size, core, conf.hasher, seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)
@@ -338,7 +338,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S: BuildHasher> Partial<C, SS,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::phast::{ProdOfValues, SeedOnly};
+    use crate::phast::{ProdOfValues, SeedOnly, SeedOnlyK};
     use seedable_hash::BuildSeededHasher;
     use std::collections::HashSet;
 
@@ -376,6 +376,16 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let (f, unassigned) = pool.install(||
             Partial::with_hashes_conf_w1_threads_sc_u(&mut hashes, &conf, 2, SeedOnly(ProdOfValues)));
+        verify_partial_w1(&f, &hashes, unassigned);
+    }
+
+    /// Verifies the W=1 construction with a k-perfect chooser for `k=1`,
+    /// which uses the dedicated W=1 seed chooser and seed evaluator of [`SeedOnlyK`].
+    #[test]
+    fn w1_construction_k1() {
+        let conf = Conf::default_generic8_k(1);
+        let mut hashes: Box<[u64]> = (0..1000u64).map(|key| conf.hasher.hash_one(key, 0)).collect();
+        let (f, unassigned) = Partial::with_hashes_conf_w1_sc_u(&mut hashes, &conf, SeedOnlyK::new(1));
         verify_partial_w1(&f, &hashes, unassigned);
     }
 }

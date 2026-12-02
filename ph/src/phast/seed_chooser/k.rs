@@ -6,7 +6,7 @@ use binout::{AsIs, Serializer};
 use bitm::ceiling_div;
 
 use crate::phast::{ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
-use super::SeedChooser;
+use super::{SeedChooser, SeedChooserW1};
 
 /// Returns the multiplier that allows obtaining a bucket size of `k`-perfect function from a bucket size of 1-perfect function.
 pub fn bucket_size_normalization_multiplier(k: u16) -> f64 {
@@ -22,27 +22,30 @@ pub fn bucket_size_normalization_multiplier(k: u16) -> f64 {
 /// as well as those that can only construct `KSeedEvaluator`
 /// (in which case the parameters are selected automatically).
 pub trait KSeedEvaluatorConf: Clone + Sync {
-    /// Type of evaluator.
+    /// Type of evaluator used by the windowed construction.
     type KSeedEvaluator: KSeedEvaluator;
+
+    /// Type of evaluator used by the W=1 construction.
+    type KSeedEvaluatorW1: KSeedEvaluatorW1;
 
     /// Returns evaluator for given `k`, `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator;
  
     /// Returns bucket evaluator that works well with seed evaluator returned by `seed_evaluator_k`.
     fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights;
+
+    /// Returns evaluator for the W=1 construction, for given `k`, `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
+    fn seed_evaluator_w1_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluatorW1;
 }
 
 /// Evaluate (harness of) seed for k-perfect function.
 /// Seed with the lowest value is used.
-pub trait KSeedEvaluator: KSeedEvaluatorConf<KSeedEvaluator=Self> {
+pub trait KSeedEvaluator: KSeedEvaluatorConf<KSeedEvaluator = Self> {
     /// Type of evaluation value.
     type Value: PartialEq + PartialOrd + Ord;
 
     /// Precalculated data usable to evaluate each seed in the same bucket.
     type BucketData: Copy;
-
-    /// Precalculated data usable to evaluate each seed in the same bucket (for window of size 1).
-    type BucketDataW1: Copy;
 
     /// Value greater than each value returned by `eval`.
     const MAX: Self::Value;
@@ -53,13 +56,26 @@ pub trait KSeedEvaluator: KSeedEvaluatorConf<KSeedEvaluator=Self> {
 
     /// Evaluate (harness of) seed that used given `values`.
     fn eval_and_remove(&self, k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, bucket_data: Self::BucketData) -> Self::Value;
+}
 
-    /// Precalculates data usable to evaluate each seed in the same bucket (for window of size 1).
+/// Evaluate (harness of) seed for k-perfect function (for building with window of size 1).
+/// Seed with the lowest value is used.
+pub trait KSeedEvaluatorW1: KSeedEvaluatorConf<KSeedEvaluatorW1 = Self> {
+    /// Type of evaluation value.
+    type Value: PartialEq + PartialOrd + Ord;
+
+    /// Precalculated data usable to evaluate each seed in the same bucket.
+    type BucketData: Copy;
+
+    /// Value greater than each value returned by `eval`.
+    const MAX: Self::Value;
+
+    /// Precalculates data usable to evaluate each seed in the same bucket .
     /// The result is passed to `eval_and_remove_w1` for each seed in the bucket.
-    fn for_bucket_w1<C: Core>(&self, bucket_nr: usize, core: &C) -> Self::BucketDataW1;
+    fn for_bucket_w1<C: Core>(&self, bucket_nr: usize, core: &C) -> Self::BucketData;
 
     /// Evaluate (harness of) seed that used given `values`.
-    fn eval_and_remove_w1(&self, k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, bucket_data: Self::BucketDataW1) -> Self::Value;
+    fn eval_and_remove_w1(&self, k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, bucket_data: Self::BucketData) -> Self::Value;
 }
 
 /// Evaluate seed using sum of values it takes.
@@ -82,21 +98,30 @@ impl KSeedEvaluator for SumOfValues {
         }
         result
     }
-    
-    type BucketDataW1 = ();
+}
 
-    fn for_bucket_w1<C: Core>(&self, _bucket_nr: usize, _core: &C) -> Self::BucketDataW1 {
-        todo!()
+/// Evaluate seed using sum of values it takes.
+impl KSeedEvaluatorW1 for SumOfValues {
+    type Value = usize;
+    
+    const MAX: Self::Value = usize::MAX;
+
+    type BucketData = ();
+
+    #[inline] fn for_bucket_w1<C: Core>(&self, bucket_nr: usize, core: &C) -> Self::BucketData {
+        KSeedEvaluator::for_bucket(self, bucket_nr, bucket_nr, core)
     }
 
-    fn eval_and_remove_w1(&self, _k: u16, _values_used_by_seed: &[usize], _free_values: &mut FreeValueMultiSetU16, _bucket_data: Self::BucketDataW1) -> Self::Value {
-        todo!()
+    #[inline] fn eval_and_remove_w1(&self, k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, bucket_data: Self::BucketData) -> Self::Value {
+        KSeedEvaluator::eval_and_remove(self, k, values_used_by_seed, free_values, bucket_data)
     }
 }
 
 impl KSeedEvaluatorConf for SumOfValues {
     type KSeedEvaluator = Self;
+    type KSeedEvaluatorW1 = Self;
     #[inline] fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluator { SumOfValues }
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 { SumOfValues }
     #[inline] fn bucket_evaluator_k(&self, _k: u16, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         SumOfValues.bucket_evaluator(bits_per_seed, slice_len)
     }
@@ -175,6 +200,7 @@ fn combine(p: &[i32; 7], n: &[i32; 7], nw: f64) -> [i32; 7] {
 
 impl KSeedEvaluatorConf for ProdOfValues {
     type KSeedEvaluator = ProdOfValuesKEval;
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
 
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator {       
         let (pk, nk) = prod_for(k, bits_per_seed, slice_len, loading_factor_1000);
@@ -188,6 +214,10 @@ impl KSeedEvaluatorConf for ProdOfValues {
         Weights(if let Some(nk) = nk {
             combine(&pk.1, &nk.1, next_weight(pk.0, k, nk.0))
         } else { pk.1 })
+    }
+    
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
     }
 }
 
@@ -215,12 +245,16 @@ impl ProdOfValuesKEval {
 
 impl KSeedEvaluatorConf for ProdOfValuesKEval {
     type KSeedEvaluator = Self;
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
     fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self { 
         //let mut r= *self; r.free_shift += k as f64; r 
         *self
     }
     fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
+    }
+    fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
     }
 }
 
@@ -244,20 +278,51 @@ impl KSeedEvaluator for ProdOfValuesKEval {
         }
         result
     }
+}
 
-    type BucketDataW1 = f64;
+/// Chooses seed that minimizes
+/// sum_{x in bucket} log(f(x,seed) - slice begin for f(x,seed) + 1) - log(freeSlots(f(x,seed)));
+/// the W=1 counterpart of [`ProdOfValuesKEval`].
+#[derive(Clone, Copy)]
+pub struct ProdOfValuesKEvalW1;
+
+impl KSeedEvaluatorW1 for ProdOfValuesKEvalW1 {
+    type Value = ProdCmp;
+    const MAX: Self::Value = ProdCmp::MAX;
+
+    type BucketData = f64;
     
-    fn for_bucket_w1<C: Core>(&self, bucket_nr: usize, core: &C) -> Self::BucketDataW1 {
+    fn for_bucket_w1<C: Core>(&self, bucket_nr: usize, core: &C) -> Self::BucketData {
         core.slice_begin_for_bucket(bucket_nr) as f64 - 1.0
     }
 
-    fn eval_and_remove_w1(&self, _k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, to_subtract_from_value: Self::BucketDataW1) -> Self::Value {
+    fn eval_and_remove_w1(&self, _k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, to_subtract_from_value: Self::BucketData) -> Self::Value {
         let mut result = ProdCmp::default();
         for value in values_used_by_seed.iter().copied() {
             free_values[value] += 1;
             result *= (value as f64 - to_subtract_from_value) / (free_values[value] as f64);
         }
         result
+    }
+}
+
+/// [`ProdOfValuesKEvalW1`] used as a configuration:
+/// the W=1 construction uses it directly,
+/// while the windowed construction falls back to the tuned [`ProdOfValues`] evaluator.
+impl KSeedEvaluatorConf for ProdOfValuesKEvalW1 {
+    type KSeedEvaluator = ProdOfValuesKEval;
+    type KSeedEvaluatorW1 = Self;
+
+    #[inline] fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator {
+        ProdOfValues.seed_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
+    }
+
+    #[inline] fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights {
+        ProdOfValues.bucket_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
+    }
+
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        *self
     }
 }
 
@@ -296,7 +361,7 @@ impl SeedChooserCore for SeedOnlyKCore {
 /// It chooses best seed with quite strong hasher, without shift component,
 /// which should lead to quite small size, but long construction time.
 #[derive(Clone, Copy)]
-pub struct SeedOnlyK<SE: KSeedEvaluatorConf = ProdOfValuesKEval> {
+pub struct SeedOnlyK<SE = ProdOfValuesKEval> {
     /// Seed evaluator used to compare the seeds of a bucket
     /// (a concrete evaluator obtained from `SE` for the actual parameters).
     pub seed_evaluator: SE,
@@ -307,6 +372,8 @@ pub struct SeedOnlyK<SE: KSeedEvaluatorConf = ProdOfValuesKEval> {
 impl<SE: KSeedEvaluatorConf> SeedChooserConf for SeedOnlyK<SE> {
 
     type SeedChooser = SeedOnlyK<SE::KSeedEvaluator>;
+
+    type SeedChooserW1 = SeedOnlyK<SE::KSeedEvaluatorW1>;
 
     type BucketEvaluator = Weights;
 
@@ -335,6 +402,13 @@ impl<SE: KSeedEvaluatorConf> SeedChooserConf for SeedOnlyK<SE> {
     #[inline(always)] fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser {
         SeedOnlyK::<SE::KSeedEvaluator> {
             seed_evaluator: self.seed_evaluator.seed_evaluator_k(self.k(), bits_per_seed, slice_len, loading_factor_1000),
+            core: self.core,
+        }
+    }
+
+    fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1 {
+        SeedOnlyK::<SE::KSeedEvaluatorW1> {
+            seed_evaluator: self.seed_evaluator.seed_evaluator_w1_k(self.k(), bits_per_seed, slice_len, loading_factor_1000),
             core: self.core,
         }
     }
@@ -423,12 +497,12 @@ fn best_seed_k<SC: SeedChooser, SE: KSeedEvaluator, C: Core>(k: u16, seed_choose
 }
 
 /// Selects, among all feasible seeds, the one minimizing the value returned by `seed_evaluator`
-/// and returns it (through `best_seed`). A seed is feasible if none of the values it assigns
+/// and returns it (through `best_w1_seed`). A seed is feasible if none of the values it assigns
 /// exhausts the remaining free slots; the slots taken by a candidate seed are temporarily
 /// decremented in `free_values` (and restored if the seed turns out not to be the best).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn best_seed_k_w1<SC: SeedChooser, SE: KSeedEvaluator, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize) {
+fn best_seed_k_w1<SC: SeedChooserW1, SE: KSeedEvaluatorW1, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize) {
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let bucket_data = seed_evaluator.for_bucket_w1(bucket_nr, core);
     'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
@@ -468,7 +542,13 @@ impl<SE: KSeedEvaluator> SeedChooser for SeedOnlyK<SE> {
         };
         best_seed
     }
+}
 
+impl<SE: KSeedEvaluatorW1> SeedChooserW1 for SeedOnlyK<SE> {
+
+    /// Returns the seed with the lowest evaluation value, or `0` (which indicates bumping)
+    /// if there is no feasible seed or too many slots (at least half of the slice) are occupied.
+    #[inline(always)]
     fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, occupied_slots: usize) -> u16 {
         if 2 * occupied_slots > self.k() as usize * core.slice_len() as usize {
             //dbg!(bucket_nr);

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use ph::{phast::{BucketEvaluator, ComparableF64, Core, FreeValueMultiSetU16, KSeedEvaluator, KSeedEvaluatorConf, Partial, ProdOfValues, ProdOfValuesKEval, SeedChooserConf, SeedEvaluator, SeedOnly, SeedOnlyK, Weights}};
+use ph::{phast::{BucketEvaluator, ComparableF64, Core, FreeValueMultiSetU16, KSeedEvaluator, KSeedEvaluatorConf, Partial, ProdOfValues, ProdOfValuesKEval, ProdOfValuesKEvalW1, SeedChooserConf, SeedEvaluator, SeedOnly, SeedOnlyK, Weights}};
 
 use crate::conf::Conf;
 
@@ -500,6 +500,8 @@ pub struct SumOfLogValuesF0;
 impl KSeedEvaluatorConf for SumOfLogValuesF0 {
     type KSeedEvaluator = SumOfLogValuesFEval;
 
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
+
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator {
         let s = SumOfLogValuesF.seed_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000);
         SumOfLogValuesFEval {
@@ -511,6 +513,10 @@ impl KSeedEvaluatorConf for SumOfLogValuesF0 {
     fn bucket_evaluator_k(&self, _k: u16, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator(bits_per_seed, slice_len)
     }
+
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
+    }
 }
 
 /// Chooses seed that minimizes
@@ -521,6 +527,8 @@ pub struct SumOfLogValuesF;
 
 impl KSeedEvaluatorConf for SumOfLogValuesF {
     type KSeedEvaluator = SumOfLogValuesFEval;
+
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
 
     fn seed_evaluator_k(&self, k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluator {
         match k {
@@ -561,6 +569,10 @@ impl KSeedEvaluatorConf for SumOfLogValuesF {
     fn bucket_evaluator_k(&self, _k: u16, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator(bits_per_seed, slice_len)
     }
+
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
+    }
 }
 
 /// Chooses seed that minimizes
@@ -570,6 +582,8 @@ pub struct SumOfLogValuesF1;
 
 impl KSeedEvaluatorConf for SumOfLogValuesF1 {
     type KSeedEvaluator = SumOfLogValuesFEval;
+
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
 
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator {
         match k {
@@ -588,6 +602,10 @@ impl KSeedEvaluatorConf for SumOfLogValuesF1 {
     fn bucket_evaluator_k(&self, _k: u16, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator(bits_per_seed, slice_len)
     }
+
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
+    }
 }
 
 
@@ -604,10 +622,15 @@ pub struct SumOfLogValuesFEval {
 
 impl KSeedEvaluatorConf for SumOfLogValuesFEval {
     type KSeedEvaluator = Self;
+    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
     fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self { *self }
 
     fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
+    }
+
+    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
+        ProdOfValuesKEvalW1
     }
 }
 
@@ -630,16 +653,6 @@ impl KSeedEvaluator for SumOfLogValuesFEval {
             free_values[value] += 1;
         }
         ComparableF64(result)
-    }
-    
-    type BucketDataW1 = ();
-    
-    fn for_bucket_w1<C: Core>(&self, _bucket_nr: usize, _core: &C) -> Self::BucketDataW1 {
-        todo!()
-    }
-    
-    fn eval_and_remove_w1(&self, _k: u16, _values_used_by_seed: &[usize], _free_values: &mut FreeValueMultiSetU16, _bucket_data: Self::BucketDataW1) -> Self::Value {
-        todo!()
     }
 }
 

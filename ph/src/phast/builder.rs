@@ -4,7 +4,7 @@ use std::{cmp::Reverse, collections::BinaryHeap, ops::Range};
 use bitm::{BitAccess, BitVec};
 use rayon::iter::{IntoParallelRefMutIterator, ParallelIterator};
 
-use crate::{phast::{ProdOfValues, conf::Core}, seeds::SeedSize};
+use crate::{phast::{ProdOfValues, conf::Core, seed_chooser::SeedChooserW1}, seeds::SeedSize};
 use super::{cyclic::CyclicSet, evaluator::BucketEvaluator, seed_chooser::{SeedChooser, SeedChooserCore, SeedOnlyNoBump}, MAX_WINDOW_SIZE, WINDOW_SIZE};
 use rayon::prelude::*;
 
@@ -536,7 +536,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
 ///
 /// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
 /// and the bucket evaluator, which are not needed when the window has a fixed size of one.
-pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
+pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooserW1> {
     /// Core used to map key hashes to buckets, slices and values.
     core: C,
     /// Sorted array of key hashes.
@@ -549,7 +549,7 @@ pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooser> {
     seed_size: SS
 }
 
-impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
+impl<'k, C: Core, SS: SeedSize, SC: SeedChooserW1> W1BuildConf<'k, C, SS, SC> {
     /// Constructs `W1BuildConf` and a zeroed vector of seeds;
     /// `bucket_begin` contains the begin indexes of the buckets in `keys`.
     #[inline]
@@ -580,7 +580,7 @@ impl<'k, C: Core, SS: SeedSize, SC: SeedChooser> W1BuildConf<'k, C, SS, SC> {
 #[inline(always)]
 pub(crate) fn build_w1_st<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC)
 -> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
-where C: Core, SC: SeedChooser, SS: SeedSize
+where C: Core, SC: SeedChooserW1, SS: SeedSize
 {
     let (builder, mut seeds) = W1BuildConf::new(keys, conf, seed_size, bucket_begin_st(keys, &conf), seed_chooser);
     let mut tb = W1ThreadBuilder::<C, SC, _>::new(&builder, 0..conf.buckets_num(), 0, &mut seeds);
@@ -594,7 +594,7 @@ where C: Core, SC: SeedChooser, SS: SeedSize
 /// Returns the seeds and the build configuration.
 pub(crate) fn build_w1_mt<'k, C, SC, SS>(keys: &'k [u64], conf: C, seed_size: SS, seed_chooser: SC, threads_num: usize)
  -> (Box<[SS::VecElement]>, W1BuildConf<'k, C, SS, SC>)
-where C: Core + Sync, SC: SeedChooser, SS: SeedSize
+where C: Core + Sync, SC: SeedChooserW1, SS: SeedSize
 {
     let threads_num = threads_num.min(rayon::current_num_threads()).min(conf.buckets_num() / 4096).max(1);
     if threads_num == 1 {
@@ -678,7 +678,7 @@ where C: Core + Sync, SC: SeedChooser, SS: SeedSize
     )),
     repr(align(64))
 )]
-struct W1ThreadBuilder<'k, C: Core, SC: SeedChooser, SS: SeedSize> {
+struct W1ThreadBuilder<'k, C: Core, SC: SeedChooserW1, SS: SeedSize> {
     /// Read-only data shared with the other threads.
     conf: &'k W1BuildConf<'k, C, SS, SC>,
 
@@ -704,7 +704,7 @@ struct W1ThreadBuilder<'k, C: Core, SC: SeedChooser, SS: SeedSize> {
     occupied_slots: usize
 }
 
-impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> {
+impl<'k, C: Core, SC: SeedChooserW1, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> {
     /// Constructs the thread with a slice of buckets to process (`buckets`),
     /// the `gap` (number of last buckets not to fill in parallel)
     /// and the slice of `seeds` to fill by this thread.
