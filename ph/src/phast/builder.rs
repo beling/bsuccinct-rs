@@ -4,7 +4,7 @@ use std::{cmp::Reverse, collections::BinaryHeap, ops::Range};
 use bitm::{BitAccess, BitVec};
 use rayon::iter::{IntoParallelRefMutIterator, ParallelIterator};
 
-use crate::{phast::{ProdOfValues, conf::Core}, seeds::SeedSize};
+use crate::{phast::{ProdOfValues, SeedChooserConf, conf::Core}, seeds::SeedSize};
 use super::{cyclic::CyclicSet, evaluator::BucketEvaluator, seed_chooser::{SeedChooser, SeedChooserCore, SeedOnlyNoBump}, MAX_WINDOW_SIZE, WINDOW_SIZE};
 use rayon::prelude::*;
 
@@ -296,6 +296,23 @@ where C: Core + Sync, SC: SeedChooser, BE: BucketEvaluator + Sync, BE::Value: Se
     (seeds, builder)
 }
 
+pub trait BuildingState {
+
+    type Core: Core;
+
+    type SeedChooser: SeedChooser;
+
+    fn core(&self) -> Self::Core;
+
+    fn bits_per_seed(&self) -> u8;
+
+    fn first_bucket_in_window(&self) -> usize;
+
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues;
+
+    fn seed_chooser(&self) -> &Self::SeedChooser;
+}
+
 /// Data stored by each thread.
 // Align, to prevent false sharing, copied from crossbean library:
 // Starting from Intel's Sandy Bridge, spatial prefetcher is now pulling pairs of 64-byte cache
@@ -504,7 +521,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     #[inline(always)]
     fn best_seed(&mut self, bucket_nr: usize) -> u16 {
         let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
-        self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), bucket_nr, self.span_begin)
+        SC::best_seed(&mut self, keys, bucket_nr)
     }
 
     /// Number of the last bucket included in the span limit + 1.
@@ -524,4 +541,32 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
         self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
     }
+}
+
+impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingState for ThreadBuilder<'k, C, SC, BE, SS> {
+    type Core = C;
+
+    type SeedChooser = SC;
+
+    #[inline(always)] fn core(&self) -> Self::Core {
+        self.conf.core
+    }
+
+    #[inline(always)] fn bits_per_seed(&self) -> u8 {
+        self.conf.seed_size.into()
+    }
+
+    #[inline(always)] fn first_bucket_in_window(&self) -> usize {
+        self.span_begin // TODO add thread shift
+    }
+
+    #[inline(always)] fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues {
+        &mut self.used_values
+    }
+    
+    #[inline(always)] fn seed_chooser(&self) -> &Self::SeedChooser {
+        &self.conf.seed_chooser
+    }
+
+    
 }

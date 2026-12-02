@@ -24,6 +24,8 @@ pub mod compressed_array;
 pub use compressed_array::{CompressedArray, CompressedBuilder, DefaultCompressedArray};
 
 mod builder;
+pub use builder::BuildingState;
+
 mod conf;
 pub use conf::{Generic, GenericCore, Turbo, TurboCore, Placement, FastPlacement, RandomPlacement,
     bits_per_seed_to_100_bucket_size, bits_per_seed_to_100_bucket_size_k, Core, CoreConf, Conf};

@@ -5,7 +5,7 @@ use std::io;
 use binout::{AsIs, Serializer};
 use bitm::ceiling_div;
 
-use crate::phast::{ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
+use crate::phast::{BuildingState, ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
 use super::SeedChooser;
 
 /// Returns the multiplier that allows obtaining a bucket size of `k`-perfect function from a bucket size of 1-perfect function.
@@ -389,13 +389,13 @@ impl<SE: KSeedEvaluator> SeedChooser for SeedOnlyK<SE> {
     /// Returns the seed with the lowest evaluation value, or `0` (which indicates bumping)
     /// if there is no feasible seed.
     #[inline(always)]
-    fn best_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16 {
         let mut best_seed = 0;
         let mut best_value = SE::MAX;
         best_seed_k(self.k(), self, &self.seed_evaluator, &mut best_value, &mut best_seed, free_values, keys, core, 1<<bits_per_seed, bucket_nr, first_bucket_in_window);
         if best_seed != 0 { // can assign seed to the bucket
             for key in keys {
-                free_values[core.f(*key, best_seed)] -= 1;
+                build_state.used_values()[build_state.core().f(*key, best_seed)] -= 1;
             }
         };
         best_seed

@@ -20,7 +20,7 @@ pub use shift_wrap::{ShiftOnlyWrapped, ShiftWrappedCore, ShiftSeedWrapped, Shift
 mod shift_wrap_prod;
 pub use shift_wrap_prod::ShiftOnlyProdWrapped;
 
-use crate::{fmph::SeedSize, phast::{BucketEvaluator, Placement, conf::{Core, CoreConf, GenericCore}}};
+use crate::{fmph::SeedSize, phast::{BucketEvaluator, Placement, conf::{Core, CoreConf, GenericCore}, BuildingState}};
 
 
 
@@ -183,7 +183,7 @@ pub trait SeedChooser: SeedChooserConf {
     /// Returns best seed to store in the seeds array.
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16;
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16;
 }
 
 /// `SeedChooserConf` implementation which overrides the bucket evaluator of `SC` with `BE`.
