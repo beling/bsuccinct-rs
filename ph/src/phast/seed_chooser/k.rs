@@ -457,7 +457,7 @@ impl<SE: KSeedEvaluatorConf> SeedOnlyK<SE> {
 /// decremented in `free_values` (and restored if the seed turns out not to be the best).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn best_seed_k<SC: SeedChooser, SE: KSeedEvaluator, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize, first_bucket_in_window: usize) {
+fn best_seed_k<SC: SeedChooserBase, SE: KSeedEvaluator, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize, first_bucket_in_window: usize) {
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let bucket_data = seed_evaluator.for_bucket(bucket_nr, first_bucket_in_window, core);
     'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
@@ -486,7 +486,7 @@ fn best_seed_k<SC: SeedChooser, SE: KSeedEvaluator, C: Core>(k: u16, seed_choose
 /// decremented in `free_values` (and restored if the seed turns out not to be the best).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn best_seed_k_w1<SC: SeedChooserW1, SE: KSeedEvaluatorW1, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize) {
+fn best_seed_k_w1<SC: SeedChooserBase, SE: KSeedEvaluatorW1, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize) {
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let bucket_data = seed_evaluator.for_bucket_w1(bucket_nr, core);
     'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
