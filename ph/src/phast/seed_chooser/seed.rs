@@ -176,8 +176,8 @@ impl SeedEvaluator for SumOfValues {
 /// and returns it (through `best_seed`). Used for buckets with more keys than `SMALL_BUCKET_LIMIT`;
 /// keys are then consumed in groups of four (which is SIMD friendly).
 #[inline(always)]
-fn best_seed_big<B, SC, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
-where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
+fn best_seed_big<B, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
 {
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let simd_keys = keys.len() / 4 * 4;
@@ -185,7 +185,7 @@ where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValue
     let core = build_state.core();
     let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
     let seeds_num = build_state.seeds_num();
-    'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    'outer: for seed in <B::SeedChooser as SeedChooserConf>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for i in (0..simd_keys).step_by(4) {
             let values = [
@@ -229,15 +229,15 @@ where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValue
 /// Selects, among all feasible seeds, the one minimizing the value returned by `seed_evaluator`,
 /// and returns it (through `best_seed`). Used for buckets with at most `SMALL_BUCKET_LIMIT` keys.
 #[inline(always)]
-fn best_seed_small<B, SC, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
-where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
+fn best_seed_small<B, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
 {
     assert!(keys.len() <= SMALL_BUCKET_LIMIT);  // seems to speeds up a bit
     let mut values_used_by_seed = arrayvec::ArrayVec::<_, SMALL_BUCKET_LIMIT>::new(); // Vec::with_capacity(keys.len());
     let core = build_state.core();
     let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
     let seeds_num = build_state.seeds_num();
-    'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    'outer: for seed in <B::SeedChooser as SeedChooserConf>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
             let value = build_state.seed_chooser().f(key, seed, &core);

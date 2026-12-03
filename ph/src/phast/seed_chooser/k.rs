@@ -359,15 +359,15 @@ impl<SE: KSeedEvaluatorConf> SeedOnlyK<SE> {
 /// exhausts the remaining free slots; the slots taken by a candidate seed are temporarily
 /// decremented in the set of used values (and restored if the seed turns out not to be the best).
 #[inline(always)]
-fn best_seed_k<B, SC, SE>(build_state: &mut B, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
-where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = FreeValueMultiSetU16>, SE: KSeedEvaluator
+fn best_seed_k<B, SE>(build_state: &mut B, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = FreeValueMultiSetU16>, SE: KSeedEvaluator
 {
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let core = build_state.core();
     let k = build_state.seed_chooser().k();
     let bucket_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
     let seeds_num = build_state.seeds_num();
-    'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    'outer: for seed in <B::SeedChooser as SeedChooserConf>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
             let value = build_state.seed_chooser().f(key, seed, &core);
