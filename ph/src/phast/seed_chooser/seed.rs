@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{fmph::SeedSize, phast::{ComparableF64, Core, SeedChooser, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::SeedChooserConf}};
+use crate::{fmph::SeedSize, phast::{BuildingState, ComparableF64, Core, SeedChooser, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::SeedChooserConf}};
 
 /// Evaluate (harness of) seed for (1-)perfect function.
 /// Seed with the lowest value is used.
@@ -176,21 +176,25 @@ impl SeedEvaluator for SumOfValues {
 /// and returns it (through `best_seed`). Used for buckets with more keys than `SMALL_BUCKET_LIMIT`;
 /// keys are then consumed in groups of four (which is SIMD friendly).
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn best_seed_big<SC: SeedChooser, SE: SeedEvaluator, C: Core>(seed_chooser: &SC, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, used_values: &mut UsedValueSet, keys: &[u64], conf: &C, seeds_num: u16, bucket_nr: usize, first_bucket_in_window: usize) {
+fn best_seed_big<B, SC, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
+{
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let simd_keys = keys.len() / 4 * 4;
     //assert!(simd_keys <= keys.len());
-    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, first_bucket_in_window, conf);
+    let core = build_state.core();
+    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let seeds_num = build_state.seeds_num();
     'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for i in (0..simd_keys).step_by(4) {
             let values = [
-                seed_chooser.f(keys[i], seed, conf),
-                seed_chooser.f(keys[i+1], seed, conf),
-                seed_chooser.f(keys[i+2], seed, conf),
-                seed_chooser.f(keys[i+3], seed, conf),
+                build_state.seed_chooser().f(keys[i], seed, &core),
+                build_state.seed_chooser().f(keys[i+1], seed, &core),
+                build_state.seed_chooser().f(keys[i+2], seed, &core),
+                build_state.seed_chooser().f(keys[i+3], seed, &core),
             ];
+            let used_values = build_state.used_values();
             let contains = [
                 used_values.contain(values[0]),
                 used_values.contain(values[1]),
@@ -206,8 +210,8 @@ fn best_seed_big<SC: SeedChooser, SE: SeedEvaluator, C: Core>(seed_chooser: &SC,
         }
         //assert!(keys.len() - simd_keys < 4);
         for i in simd_keys..keys.len() {
-            let value = seed_chooser.f(keys[i], seed, conf);
-            if used_values.contain(value) { continue 'outer; }
+            let value = build_state.seed_chooser().f(keys[i], seed, &core);
+            if build_state.used_values().contain(value) { continue 'outer; }
             values_used_by_seed.push(value);
         }
         let seed_value = seed_evaluator.eval(&values_used_by_seed, seed_eval_data);
@@ -225,16 +229,19 @@ fn best_seed_big<SC: SeedChooser, SE: SeedEvaluator, C: Core>(seed_chooser: &SC,
 /// Selects, among all feasible seeds, the one minimizing the value returned by `seed_evaluator`,
 /// and returns it (through `best_seed`). Used for buckets with at most `SMALL_BUCKET_LIMIT` keys.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn best_seed_small<SC: SeedChooser, SE: SeedEvaluator, C: Core>(seed_chooser: &SC, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, used_values: &mut UsedValueSet, keys: &[u64], conf: &C, seeds_num: u16, bucket_nr: usize, first_bucket_in_window: usize) {
+fn best_seed_small<B, SC, SE>(build_state: &mut B, seed_evaluator: SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState<SeedChooser = SC>, SC: SeedChooser<UsedValues = UsedValueSet>, SE: SeedEvaluator
+{
     assert!(keys.len() <= SMALL_BUCKET_LIMIT);  // seems to speeds up a bit
     let mut values_used_by_seed = arrayvec::ArrayVec::<_, SMALL_BUCKET_LIMIT>::new(); // Vec::with_capacity(keys.len());
-    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, first_bucket_in_window, conf);
+    let core = build_state.core();
+    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let seeds_num = build_state.seeds_num();
     'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
-            let value = seed_chooser.f(key, seed, conf);
-            if used_values.contain(value) { continue 'outer; }
+            let value = build_state.seed_chooser().f(key, seed, &core);
+            if build_state.used_values().contain(value) { continue 'outer; }
             values_used_by_seed.push(value);
         }
         let seed_value = seed_evaluator.eval(&values_used_by_seed, seed_eval_data);
@@ -323,17 +330,19 @@ impl<SE: SeedEvaluator> SeedChooserConf for SeedOnly<SE> {
 impl<SE: SeedEvaluator> SeedChooser for SeedOnly<SE> {
 
     #[inline(always)]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16 {
         let mut best_seed = 0;
         let mut best_value = SE::MAX;
+        let seed_evaluator = build_state.seed_chooser().0;
         if keys.len() <= SMALL_BUCKET_LIMIT {
-            best_seed_small(self, self.0, &mut best_value, &mut best_seed, used_values, keys, conf, 1<<bits_per_seed, bucket_nr, first_bucket_in_window)
+            best_seed_small(build_state, seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr)
         } else {
-            best_seed_big(self, self.0, &mut best_value, &mut best_seed, used_values, keys, conf, 1<<bits_per_seed, bucket_nr, first_bucket_in_window)
+            best_seed_big(build_state, seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr)
         };
         if best_seed != 0 { // can assign seed to the bucket
+            let core = build_state.core();
             for key in keys {
-                used_values.add(conf.f(*key, best_seed));
+                build_state.used_values().add(core.f(*key, best_seed));
             }
         };
         best_seed
@@ -393,17 +402,19 @@ impl<SE: SeedEvaluator> SeedChooser for SeedOnlyNoBump<SE> {
     /// (i.e. the bucket cannot be assigned and, since bumping is not allowed,
     /// the construction must be retried with another hashing seed).
     #[inline]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16 {
         let mut best_seed = u16::MAX;
         let mut best_value = SE::MAX;
+        let seed_evaluator = build_state.seed_chooser().0;
         if keys.len() <= SMALL_BUCKET_LIMIT {
-            best_seed_small(self, self.0, &mut best_value, &mut best_seed, used_values, keys, conf, 1<<bits_per_seed, bucket_nr, first_bucket_in_window)
+            best_seed_small(build_state, seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr)
         } else {
-            best_seed_big(self, self.0, &mut best_value, &mut best_seed, used_values, keys, conf, 1<<bits_per_seed, bucket_nr, first_bucket_in_window)
+            best_seed_big(build_state, seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr)
         };
         if best_seed != u16::MAX { // can assign seed to the bucket
+            let core = build_state.core();
             for key in keys {
-                used_values.add(conf.f_nobump(*key, best_seed));
+                build_state.used_values().add(core.f_nobump(*key, best_seed));
             }
         };
         best_seed

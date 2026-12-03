@@ -180,7 +180,8 @@ pub trait SeedChooserConf: Clone + Sync {
 /// It affects the trade-off between size and evaluation and construction time.
 pub trait SeedChooser: SeedChooserConf {
 
-    /// Returns best seed to store in the seeds array.
+    /// Returns the best seed to store in the seeds array for the bucket `bucket_nr`
+    /// whose keys are given as `keys` (the other parameters of the construction are provided by `build_state`).
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
     fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16;

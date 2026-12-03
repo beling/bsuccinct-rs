@@ -4,7 +4,7 @@ use std::io;
 
 use binout::{AsIs, Serializer};
 
-use crate::phast::{SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::SeedChooserConf};
+use crate::phast::{BuildingState, SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::SeedChooserConf};
 use super::SeedChooser;
 
 
@@ -348,7 +348,10 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyWrapped<MULTIPLIER> {
 impl<const MULTIPLIER: u8> SeedChooser for ShiftOnlyWrapped<MULTIPLIER> {
 
     #[inline]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, _bucket_nr: usize, _first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], _bucket_nr: usize) -> u16 {
+        let core = build_state.core();
+        let bits_per_seed = build_state.bits_per_seed();
+        let used_values = build_state.used_values();
         let mut without_shift_arrayvec: arrayvec::ArrayVec::<(usize, u16), 16>;
         let mut without_shift_box: Box<[(usize, u16)]>;
         let without_shift: &mut [(usize, u16)] = if keys.len() > 16 {   // we add MULTIPLIER to key as shift=0 is invalid (reserved for bumping)
@@ -487,9 +490,13 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftSeedWrapped<MULTIPLIER> {
 
 
     #[inline]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, _bucket_nr: usize, _first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], _bucket_nr: usize) -> u16 {
         //TODO check; what with seed=0, shift=0?
-        let slice_len = conf.slice_len();
+        let core = build_state.core();
+        let bits_per_seed = build_state.bits_per_seed();
+        let bits_for_hash = build_state.seed_chooser().0;
+        let used_values = build_state.used_values();
+        let slice_len = core.slice_len();
         let mut best_score = usize::MAX;
         let mut best_total_shift = u16::MAX;
         let mut best_seed = u16::MAX;
@@ -503,15 +510,15 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftSeedWrapped<MULTIPLIER> {
             &mut without_shift_arrayvec
         };
 
-        for seed in 0..1<<(bits_per_seed - self.0) {
+        for seed in 0..1<<(bits_per_seed - bits_for_hash) {
             for ((slice_begin, in_slice), key) in without_shift.iter_mut().zip(keys) {
-                *slice_begin = conf.slice_begin(*key);
-                *in_slice = mix_key_seed(*key, seed+1).wrapping_add((MULTIPLIER as u16*seed) << self.0);
+                *slice_begin = core.slice_begin(*key);
+                *in_slice = mix_key_seed(*key, seed+1).wrapping_add((MULTIPLIER as u16*seed) << bits_for_hash);
                 if seed == 0 { *in_slice = in_slice.wrapping_add(MULTIPLIER as u16); }   // minimal shift for seed = 0 is 1
-                *in_slice &= conf.slice_len_minus_one();
+                *in_slice &= core.slice_len_minus_one();
             }
             let mut score_without_shift: usize = without_shift.iter().map(|(sb, is)| *sb + *is as usize).sum();
-            let mut total_end_shift = (1u16 << self.0) * MULTIPLIER as u16;
+            let mut total_end_shift = (1u16 << bits_for_hash) * MULTIPLIER as u16;
             if seed == 0 { total_end_shift -= MULTIPLIER as u16; }
             let mut shift_sum = 0; //if seed == 0 { MULTIPLIER as u16 } else { 0 };
             loop {  // while total_last_shift > 0
@@ -546,11 +553,11 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftSeedWrapped<MULTIPLIER> {
         if best_total_shift == u16::MAX {
             0
         } else {
-            let result = (best_seed << self.0) | (best_total_shift / MULTIPLIER as u16);
+            let result = (best_seed << bits_for_hash) | (best_total_shift / MULTIPLIER as u16);
             for key in keys {
-                used_values.add(conf.slice_begin(*key) +
+                used_values.add(core.slice_begin(*key) +
                     ((mix_key_seed(*key, best_seed + 1)
-                    + MULTIPLIER as u16 * result) & conf.slice_len_minus_one()) as usize
+                    + MULTIPLIER as u16 * result) & core.slice_len_minus_one()) as usize
                 );
             }
             result

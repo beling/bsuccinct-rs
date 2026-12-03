@@ -296,21 +296,34 @@ where C: Core + Sync, SC: SeedChooser, BE: BucketEvaluator + Sync, BE::Value: Se
     (seeds, builder)
 }
 
+/// The state of a builder that a seed chooser uses during construction.
+///
+/// It lets [`SeedChooser::best_seed`] obtain the parameters of the construction
+/// from the builder instead of taking them as separate arguments.
 pub trait BuildingState {
-
+    /// Core used to map key hashes to buckets, slices and values.
     type Core: Core;
 
+    /// Seed chooser used by the builder.
     type SeedChooser: SeedChooser;
 
+    /// Returns the core used to map key hashes to buckets, slices and values.
     fn core(&self) -> Self::Core;
 
+    /// Returns the number of bits per seed.
     fn bits_per_seed(&self) -> u8;
 
+    /// Returns the number of the first bucket in the currently processed window.
     fn first_bucket_in_window(&self) -> usize;
 
+    /// Returns the values used by the keys whose buckets have already been processed.
     fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues;
 
+    /// Returns the seed chooser used by the builder.
     fn seed_chooser(&self) -> &Self::SeedChooser;
+
+    /// Returns the number of seeds, i.e. `2^`[`Self::bits_per_seed`].
+    #[inline(always)] fn seeds_num(&self) -> u16 { 1 << self.bits_per_seed() }
 }
 
 /// Data stored by each thread.
@@ -521,7 +534,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     #[inline(always)]
     fn best_seed(&mut self, bucket_nr: usize) -> u16 {
         let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
-        SC::best_seed(&mut self, keys, bucket_nr)
+        SC::best_seed(self, keys, bucket_nr)
     }
 
     /// Number of the last bucket included in the span limit + 1.
@@ -548,25 +561,28 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingSt
 
     type SeedChooser = SC;
 
-    #[inline(always)] fn core(&self) -> Self::Core {
+    #[inline(always)]
+    fn core(&self) -> Self::Core {
         self.conf.core
     }
 
-    #[inline(always)] fn bits_per_seed(&self) -> u8 {
+    #[inline(always)]
+    fn bits_per_seed(&self) -> u8 {
         self.conf.seed_size.into()
     }
 
-    #[inline(always)] fn first_bucket_in_window(&self) -> usize {
-        self.span_begin // TODO add thread shift
+    #[inline(always)]
+    fn first_bucket_in_window(&self) -> usize {
+        self.span_begin  // TODO add thread shift
     }
 
-    #[inline(always)] fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues {
+    #[inline(always)]
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues {
         &mut self.used_values
     }
-    
-    #[inline(always)] fn seed_chooser(&self) -> &Self::SeedChooser {
+
+    #[inline(always)]
+    fn seed_chooser(&self) -> &Self::SeedChooser {
         &self.conf.seed_chooser
     }
-
-    
 }
