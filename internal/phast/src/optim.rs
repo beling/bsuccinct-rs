@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use ph::{phast::{BucketEvaluator, ComparableF64, Core, FreeValueMultiSetU16, KSeedEvaluator, KSeedEvaluatorConf, Partial, ProdOfValues, ProdOfValuesKEval, ProdOfValuesKEvalW1, SeedChooserConf, SeedEvaluator, SeedOnly, SeedOnlyK, Weights}};
+use ph::phast::{BucketEvaluator, BuildingState, ComparableF64, Core, FreeValueMultiSetU16, KSeedEvaluator, KSeedEvaluatorConf, Partial, ProdOfValues, ProdOfValuesKEval, ProdOfValuesKEvalW1, SeedChooserConf, SeedEvaluator, SeedOnly, SeedOnlyK, Weights};
 
 use crate::conf::Conf;
 
@@ -640,9 +640,10 @@ impl KSeedEvaluator for SumOfLogValuesFEval {
 
     type BucketData = f64;   
 
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-       core.slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
-       core.slice_begin_for_bucket(first_bucket_in_window) as f64 * self.window_weight
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        let core = build_state.core();
+        core.slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
+        core.slice_begin_for_bucket(build_state.first_bucket_in_window()) as f64 * self.window_weight
         - self.value_shift
     }
 

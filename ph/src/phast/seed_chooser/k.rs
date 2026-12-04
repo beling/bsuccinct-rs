@@ -52,7 +52,7 @@ pub trait KSeedEvaluator: Clone + Sync {
 
     /// Precalculates data usable to evaluate each seed in the same bucket.
     /// The result is passed to `eval_and_remove` for each seed in the bucket.
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, first_bucket_in_window: usize, core: &C) -> Self::BucketData;
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData;
 
     /// Evaluate (harness of) seed that used given `values`.
     fn eval_and_remove(&self, k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, bucket_data: Self::BucketData) -> Self::Value;
@@ -67,7 +67,7 @@ impl KSeedEvaluator for SumOfValues {
     type BucketData = ();
 
     #[inline]
-    fn for_bucket<C: Core>(&self, _bucket_nr: usize, _first_bucket_in_window: usize, _core: &C) -> Self::BucketData {}
+    fn for_bucket<B: BuildingState>(&self, _bucket_nr: usize, _build_state: &B) -> Self::BucketData {}
 
     #[inline]
     fn eval_and_remove(&self, _k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, _bucket_data: Self::BucketData) -> Self::Value {
@@ -227,9 +227,9 @@ impl KSeedEvaluator for ProdOfValuesKEval {
 
     type BucketData = f64;
 
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-       core.slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
-       core.slice_begin_for_bucket(first_bucket_in_window) as f64 * self.window_weight
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+       build_state.core().slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
+       build_state.core().slice_begin_for_bucket(build_state.first_bucket_in_window()) as f64 * self.window_weight
         - self.value_shift
     }
 
@@ -257,8 +257,8 @@ impl KSeedEvaluator for ProdOfValuesKEvalW1 {
 
     /// Returns the value the keys are evaluated against; `_first_bucket_in_window` is ignored
     /// as the W=1 construction processes the keys against the slice begin of their bucket only.
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, _first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-        core.slice_begin_for_bucket(bucket_nr) as f64 - 1.0
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        build_state.core().slice_begin_for_bucket(bucket_nr) as f64 - 1.0
     }
 
     fn eval_and_remove(&self, _k: u16, values_used_by_seed: &[usize], free_values: &mut FreeValueMultiSetU16, to_subtract_from_value: Self::BucketData) -> Self::Value {
@@ -427,7 +427,7 @@ where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = FreeValueMultiS
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
     let core = build_state.core();
     let k = build_state.seed_chooser().k();
-    let bucket_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let bucket_data = seed_evaluator.for_bucket(bucket_nr, build_state);
     let seeds_num = build_state.seeds_num();
     'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
