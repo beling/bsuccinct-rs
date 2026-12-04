@@ -296,6 +296,36 @@ where C: Core + Sync, SC: SeedChooser, BE: BucketEvaluator + Sync, BE::Value: Se
     (seeds, builder)
 }
 
+/// The state of a builder that a seed chooser uses during construction.
+///
+/// It lets [`SeedChooser::best_seed`] and [`SeedChooserW1::best_w1_seed`] obtain the parameters
+/// of the construction from the builder instead of taking them as separate arguments.
+pub trait BuildingState {
+    /// Core used to map key hashes to buckets, slices and values.
+    type Core: Core;
+
+    /// Seed chooser used by the builder.
+    type SeedChooser: SeedChooserBase;
+
+    /// Returns the core used to map key hashes to buckets, slices and values.
+    fn core(&self) -> Self::Core;
+
+    /// Returns the number of bits per seed.
+    fn bits_per_seed(&self) -> u8;
+
+    /// Returns the number of the first bucket in the currently processed window.
+    fn first_bucket_in_window(&self) -> usize;
+
+    /// Returns the values used by the keys whose buckets have already been processed.
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues;
+
+    /// Returns the seed chooser used by the builder.
+    fn seed_chooser(&self) -> &Self::SeedChooser;
+
+    /// Returns the number of seeds, i.e. `2^`[`Self::bits_per_seed`].
+    #[inline(always)] fn seeds_num(&self) -> u16 { 1 << self.bits_per_seed() }
+}
+
 /// Data stored by each thread.
 // Align, to prevent false sharing, copied from crossbean library:
 // Starting from Intel's Sandy Bridge, spatial prefetcher is now pulling pairs of 64-byte cache
@@ -506,7 +536,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     #[inline(always)]
     fn best_seed(&mut self, bucket_nr: usize) -> u16 {
         let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
-        self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), bucket_nr, self.span_begin)
+        SC::best_seed(self, keys, bucket_nr)
     }
 
     /// Number of the last bucket included in the span limit + 1.
@@ -525,6 +555,39 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     #[inline]
     pub(crate) fn bucket_is_empty(&self, bucket_nr: usize) -> bool {
         self.bucket_begin[bucket_nr+1] == self.bucket_begin[bucket_nr]
+    }
+}
+
+/// [`BuildingState`] implementation for [`ThreadBuilder`],
+/// which processes the buckets in the order determined by the priority queue.
+impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingState for ThreadBuilder<'k, C, SC, BE, SS> {
+    type Core = C;
+
+    type SeedChooser = SC;
+
+    #[inline(always)]
+    fn core(&self) -> Self::Core {
+        self.conf.core
+    }
+
+    #[inline(always)]
+    fn bits_per_seed(&self) -> u8 {
+        self.conf.seed_size.into()
+    }
+
+    #[inline(always)]
+    fn first_bucket_in_window(&self) -> usize {
+        self.span_begin  // TODO add thread shift
+    }
+
+    #[inline(always)]
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues {
+        &mut self.used_values
+    }
+
+    #[inline(always)]
+    fn seed_chooser(&self) -> &Self::SeedChooser {
+        &self.conf.seed_chooser
     }
 }
 
@@ -776,8 +839,8 @@ impl<'k, C: Core, SC: SeedChooserW1, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS
     #[inline(always)]
     fn best_seed(&mut self) -> u16 {
         let keys = &self.conf.keys[self.bucket_begin[self.bucket_nr]..self.bucket_begin[self.bucket_nr+1]];
-        self.conf.seed_chooser.best_w1_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), self.bucket_nr, self.occupied_slots)
-        //self.conf.seed_chooser.best_seed(&mut self.used_values, keys, &self.conf.core, self.conf.seed_size.into(), self.bucket_nr, self.bucket_nr)
+        let (bucket_nr, occupied_slots) = (self.bucket_nr, self.occupied_slots);
+        SC::best_w1_seed(self, keys, bucket_nr, occupied_slots)
     }
 
     /// Returns `true` if the given `bucket_nr` is empty (contains no keys).
@@ -790,5 +853,38 @@ impl<'k, C: Core, SC: SeedChooserW1, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS
     #[inline]
     pub(crate) fn bucket_size(&self) -> usize {
         self.bucket_begin[self.bucket_nr+1] - self.bucket_begin[self.bucket_nr]
+    }
+}
+
+/// [`BuildingState`] implementation for [`W1ThreadBuilder`];
+/// the window of the W=1 construction contains only the bucket being processed.
+impl<'k, C: Core, SC: SeedChooserW1, SS: SeedSize> BuildingState for W1ThreadBuilder<'k, C, SC, SS> {
+    type Core = C;
+
+    type SeedChooser = SC;
+
+    #[inline(always)]
+    fn core(&self) -> Self::Core {
+        self.conf.core
+    }
+
+    #[inline(always)]
+    fn bits_per_seed(&self) -> u8 {
+        self.conf.seed_size.into()
+    }
+
+    #[inline(always)]
+    fn first_bucket_in_window(&self) -> usize {
+        self.bucket_nr
+    }
+
+    #[inline(always)]
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues {
+        &mut self.used_values
+    }
+
+    #[inline(always)]
+    fn seed_chooser(&self) -> &Self::SeedChooser {
+        &self.conf.seed_chooser
     }
 }

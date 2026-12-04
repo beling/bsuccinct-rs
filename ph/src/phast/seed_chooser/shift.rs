@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::phast::{SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
+use crate::phast::{BuildingState, SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
 use super::SeedChooser;
 
 /// Returns whether two (or more) keys share the same value
@@ -195,14 +195,17 @@ impl SeedChooser for ShiftOnly {
     /// Returns the lowest shift (increased by one) that does not make the bucket collide with the values used
     /// by other processed buckets, or `0` (bumping) if there is no such shift.
     #[inline]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], conf: &C, bits_per_seed: u8, _bucket_nr: usize, _first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], _bucket_nr: usize) -> u16 {
+        let core = build_state.core();
+        let bits_per_seed = build_state.bits_per_seed();
+        let used_values = build_state.used_values();
         let mut without_shift_arrayvec: arrayvec::ArrayVec::<usize, 16>;
         let mut without_shift_box: Box<[usize]>;
         let without_shift: &mut [usize] = if keys.len() > 16 {
-            without_shift_box = shifts0(keys, conf).collect();
+            without_shift_box = shifts0(keys, &core).collect();
             &mut without_shift_box
         } else {
-            without_shift_arrayvec = shifts0(keys, conf).collect();
+            without_shift_arrayvec = shifts0(keys, &core).collect();
             &mut without_shift_arrayvec
         };
         //if self_collide(without_shift) { return 0; }    // maybe it is better to postpone self-collision test? 4.51 6.85 9.10
@@ -224,8 +227,9 @@ impl SeedChooser for ShiftOnly {
 }
 
 impl SeedChooserW1 for ShiftOnly {
-    #[inline(always)] fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        Self::best_seed(&self, free_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    #[inline(always)]
+    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
     }
 }
 

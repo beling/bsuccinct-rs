@@ -1,6 +1,6 @@
 //! [`ShiftOnlyProdWrapped`] – the PHast+ seed chooser evaluating seeds by their product.
 
-use crate::phast::{ComparableF64, SeedChooserBase, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1, shift_wrap::Multiplier}};
+use crate::phast::{BuildingState, ComparableF64, SeedChooserBase, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1, shift_wrap::Multiplier}};
 use super::SeedChooser;
 
 /// [`SeedChooser`] to build (1-)perfect functions called *PHast+ with wrapping*.
@@ -320,7 +320,10 @@ impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyProdWrapped<MULTIPLIER> 
 impl<const MULTIPLIER: u8> SeedChooser for ShiftOnlyProdWrapped<MULTIPLIER> {
 
     #[inline]
-    fn best_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16 {
+        let core = build_state.core();
+        let bits_per_seed = build_state.bits_per_seed();
+        let used_values = build_state.used_values();
         let mut without_shift_arrayvec: arrayvec::ArrayVec::<(usize, u16), 16>;
         let mut without_shift_box: Box<[(usize, u16)]>;
         let without_shift: &mut [(usize, u16)] = if keys.len() > 16 {   // we add MULTIPLIER to key as shift=0 is invalid (reserved for bumping)
@@ -376,7 +379,7 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftOnlyProdWrapped<MULTIPLIER> {
 /// [`ShiftOnlyProdWrapped`] does not use the window contents.
 impl<const MULTIPLIER: u8> SeedChooserW1 for ShiftOnlyProdWrapped<MULTIPLIER> {
     #[inline(always)]
-    fn best_w1_seed<C: Core>(&self, used_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        self.best_seed(used_values, keys, core, bits_per_seed, bucket_nr, bucket_nr)
+    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
+        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
     }
 }

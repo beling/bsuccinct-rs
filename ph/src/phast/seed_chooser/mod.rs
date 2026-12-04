@@ -20,7 +20,7 @@ pub use shift_wrap::{ShiftOnlyWrapped, ShiftWrappedCore, ShiftSeedWrapped, Shift
 mod shift_wrap_prod;
 pub use shift_wrap_prod::ShiftOnlyProdWrapped;
 
-use crate::{fmph::SeedSize, phast::{BucketEvaluator, Placement, conf::{Core, CoreConf, GenericCore}}};
+use crate::{fmph::SeedSize, phast::{BucketEvaluator, Placement, conf::{Core, CoreConf, GenericCore}, BuildingState}};
 
 
 
@@ -199,20 +199,24 @@ pub trait SeedChooserConf: SeedChooserBase {
 /// It affects the trade-off between size and evaluation and construction time.
 pub trait SeedChooser: SeedChooserBase {
 
-    /// Returns best seed to store in the seeds array.
+    /// Returns the best seed to store in the seeds array for the bucket `bucket_nr`
+    /// whose keys are given as `keys` (the other parameters of the construction are provided by `build_state`).
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
-    fn best_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16;
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16;
 }
 
 /// Chooses best seed in the bucket (see [`Self::best_w1_seed`]) during building with W=1.
 /// It affects the trade-off between size and evaluation and construction time.
 pub trait SeedChooserW1: SeedChooserBase {
 
-    /// Returns best seed to store in the seeds array, for building with window of size 1.
+    /// Returns the best seed to store in the seeds array for the bucket `bucket_nr`
+    /// whose keys are given as `keys` (the other parameters of the construction are provided by `build_state`),
+    /// during building with window of size 1.
+    /// `occupied_slots` is the number of output slots occupied by the values not cleared yet.
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
-    fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, occupied_slots: usize) -> u16;
+    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, occupied_slots: usize) -> u16;
 }
 
 /// [`SeedChooserBase`] implementation which delegates to the wrapped seed chooser `SC`.

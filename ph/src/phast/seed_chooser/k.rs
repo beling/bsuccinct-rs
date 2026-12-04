@@ -5,7 +5,7 @@ use std::io;
 use binout::{AsIs, Serializer};
 use bitm::ceiling_div;
 
-use crate::phast::{ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
+use crate::phast::{BuildingState, ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
 use super::{SeedChooser, SeedChooserBase, SeedChooserW1};
 
 /// Returns the multiplier that allows obtaining a bucket size of `k`-perfect function from a bucket size of 1-perfect function.
@@ -454,25 +454,29 @@ impl<SE: KSeedEvaluatorConf> SeedOnlyK<SE> {
 /// Selects, among all feasible seeds, the one minimizing the value returned by `seed_evaluator`
 /// and returns it (through `best_seed`). A seed is feasible if none of the values it assigns
 /// exhausts the remaining free slots; the slots taken by a candidate seed are temporarily
-/// decremented in `free_values` (and restored if the seed turns out not to be the best).
+/// decremented in the set of used values (and restored if the seed turns out not to be the best).
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn best_seed_k<SC: SeedChooserBase, SE: KSeedEvaluator, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize, first_bucket_in_window: usize) {
+fn best_seed_k<B, SE>(build_state: &mut B, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = FreeValueMultiSetU16>, SE: KSeedEvaluator
+{
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
-    let bucket_data = seed_evaluator.for_bucket(bucket_nr, first_bucket_in_window, core);
-    'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    let core = build_state.core();
+    let k = build_state.seed_chooser().k();
+    let bucket_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let seeds_num = build_state.seeds_num();
+    'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
-            let value = seed_chooser.f(key, seed, core);
-            if free_values[value] == 0 {
-                for v in &values_used_by_seed { free_values[*v] += 1; }
+            let value = build_state.seed_chooser().f(key, seed, &core);
+            if build_state.used_values()[value] == 0 {
+                for v in &values_used_by_seed { build_state.used_values()[*v] += 1; }
                 continue 'outer;
             }
-            free_values[value] -= 1;
+            build_state.used_values()[value] -= 1;
             values_used_by_seed.push(value);
         }
         unsafe{std::hint::assert_unchecked(values_used_by_seed.len() == keys.len());}   // this speeds up the code!
-        let seed_value = seed_evaluator.eval_and_remove(k, &values_used_by_seed, free_values, bucket_data);
+        let seed_value = seed_evaluator.eval_and_remove(k, &values_used_by_seed, build_state.used_values(), bucket_data);
         if seed_value < *best_value {
             *best_value = seed_value;
             *best_seed = seed;
@@ -483,25 +487,29 @@ fn best_seed_k<SC: SeedChooserBase, SE: KSeedEvaluator, C: Core>(k: u16, seed_ch
 /// Selects, among all feasible seeds, the one minimizing the value returned by `seed_evaluator`
 /// and returns it (through `best_w1_seed`). A seed is feasible if none of the values it assigns
 /// exhausts the remaining free slots; the slots taken by a candidate seed are temporarily
-/// decremented in `free_values` (and restored if the seed turns out not to be the best).
+/// decremented in the set of used values (and restored if the seed turns out not to be the best).
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn best_seed_k_w1<SC: SeedChooserBase, SE: KSeedEvaluatorW1, C: Core>(k: u16, seed_chooser: &SC, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, free_values: &mut FreeValueMultiSetU16, keys: &[u64], core: &C, seeds_num: u16, bucket_nr: usize) {
+fn best_seed_k_w1<B, SE>(build_state: &mut B, seed_evaluator: &SE, best_value: &mut SE::Value, best_seed: &mut u16, keys: &[u64], bucket_nr: usize)
+where B: BuildingState, B::SeedChooser: SeedChooserBase<UsedValues = FreeValueMultiSetU16>, SE: KSeedEvaluatorW1
+{
     let mut values_used_by_seed = Vec::with_capacity(keys.len());
-    let bucket_data = seed_evaluator.for_bucket_w1(bucket_nr, core);
-    'outer: for seed in SC::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    let core = build_state.core();
+    let k = build_state.seed_chooser().k();
+    let bucket_data = seed_evaluator.for_bucket_w1(bucket_nr, &core);
+    let seeds_num = build_state.seeds_num();
+    'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
-            let value = seed_chooser.f(key, seed, core);
-            if free_values[value] == 0 {
-                for v in &values_used_by_seed { free_values[*v] += 1; }
+            let value = build_state.seed_chooser().f(key, seed, &core);
+            if build_state.used_values()[value] == 0 {
+                for v in &values_used_by_seed { build_state.used_values()[*v] += 1; }
                 continue 'outer;
             }
-            free_values[value] -= 1;
+            build_state.used_values()[value] -= 1;
             values_used_by_seed.push(value);
         }
         unsafe{std::hint::assert_unchecked(values_used_by_seed.len() == keys.len());}   // this speeds up the code!
-        let seed_value = seed_evaluator.eval_and_remove_w1(k, &values_used_by_seed, free_values, bucket_data);
+        let seed_value = seed_evaluator.eval_and_remove_w1(k, &values_used_by_seed, build_state.used_values(), bucket_data);
         if seed_value < *best_value {
             *best_value = seed_value;
             *best_seed = seed;
@@ -511,17 +519,19 @@ fn best_seed_k_w1<SC: SeedChooserBase, SE: KSeedEvaluatorW1, C: Core>(k: u16, se
 
 
 impl<SE: KSeedEvaluator> SeedChooser for SeedOnlyK<SE> {
-   
+
     /// Returns the seed with the lowest evaluation value, or `0` (which indicates bumping)
     /// if there is no feasible seed.
     #[inline(always)]
-    fn best_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, first_bucket_in_window: usize) -> u16 {
+    fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16 {
         let mut best_seed = 0;
         let mut best_value = SE::MAX;
-        best_seed_k(self.k(), self, &self.seed_evaluator, &mut best_value, &mut best_seed, free_values, keys, core, 1<<bits_per_seed, bucket_nr, first_bucket_in_window);
+        let seed_evaluator = build_state.seed_chooser().seed_evaluator.clone();
+        best_seed_k(build_state, &seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr);
         if best_seed != 0 { // can assign seed to the bucket
+            let core = build_state.core();
             for key in keys {
-                free_values[core.f(*key, best_seed)] -= 1;
+                build_state.used_values()[core.f(*key, best_seed)] -= 1;
             }
         };
         best_seed
@@ -533,17 +543,19 @@ impl<SE: KSeedEvaluatorW1> SeedChooserW1 for SeedOnlyK<SE> {
     /// Returns the seed with the lowest evaluation value, or `0` (which indicates bumping)
     /// if there is no feasible seed or too many slots (at least half of the slice) are occupied.
     #[inline(always)]
-    fn best_w1_seed<C: Core>(&self, free_values: &mut Self::UsedValues, keys: &[u64], core: &C, bits_per_seed: u8, bucket_nr: usize, occupied_slots: usize) -> u16 {
-        if 2 * occupied_slots > self.k() as usize * core.slice_len() as usize {
+    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, occupied_slots: usize) -> u16 {
+        let core = build_state.core();
+        if 2 * occupied_slots > build_state.seed_chooser().k() as usize * core.slice_len() as usize {
             //dbg!(bucket_nr);
             return 0;
         }
         let mut best_seed = 0;
         let mut best_value = SE::MAX;
-        best_seed_k_w1(self.k(), self, &self.seed_evaluator, &mut best_value, &mut best_seed, free_values, keys, core, 1<<bits_per_seed, bucket_nr);
+        let seed_evaluator = build_state.seed_chooser().seed_evaluator.clone();
+        best_seed_k_w1(build_state, &seed_evaluator, &mut best_value, &mut best_seed, keys, bucket_nr);
         if best_seed != 0 { // can assign seed to the bucket
             for key in keys {
-                free_values[core.f(*key, best_seed)] -= 1;
+                build_state.used_values()[core.f(*key, best_seed)] -= 1;
             }
         };
         best_seed
