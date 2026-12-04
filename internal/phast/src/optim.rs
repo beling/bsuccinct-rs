@@ -676,10 +676,11 @@ impl SeedEvaluator for GenericProdOfValues {
         
     type BucketData = f64;
     
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-       core.slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
-       core.slice_begin_for_bucket(first_bucket_in_window) as f64 * self.window_weight
-        - self.shift
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        let core = build_state.core();
+        core.slice_begin_for_bucket(bucket_nr) as f64 * (1.0-self.window_weight) +
+        core.slice_begin_for_bucket(build_state.first_bucket_in_window()) as f64 * self.window_weight
+            - self.shift
     }
 
     fn eval(&self, values_used_by_seed: &[usize], to_extract: Self::BucketData) -> Self::Value {
@@ -705,8 +706,8 @@ impl SeedEvaluator for WGenericProdOfValues {
         
     type BucketData = f64;
     
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, _first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-       core.slice_begin_for_bucket(bucket_nr) as f64
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        build_state.core().slice_begin_for_bucket(bucket_nr) as f64
     }
 
     fn eval(&self, values_used_by_seed: &[usize], bucket_first: Self::BucketData) -> Self::Value {

@@ -20,7 +20,7 @@ pub trait SeedEvaluator: Copy + Sync {
 
     /// Precalculates data usable to evaluate each seed in the same bucket.
     /// The result is passed to `eval` for each seed in the bucket.
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, first_bucket_in_window: usize, core: &C) -> Self::BucketData;
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData;
 
     /// Evaluate (harness of) seed that used given `values`.
     fn eval(&self, values_used_by_seed: &[usize], bucket_data: Self::BucketData) -> Self::Value;
@@ -49,8 +49,8 @@ impl SeedEvaluator for ProdOfValues {
         
     type BucketData = usize;
     
-    fn for_bucket<C: Core>(&self, bucket_nr: usize, _first_bucket_in_window: usize, core: &C) -> Self::BucketData {
-       core.slice_begin_for_bucket(bucket_nr).wrapping_sub(95)
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        build_state.core().slice_begin_for_bucket(bucket_nr).wrapping_sub(95)
     }
 
     fn eval(&self, values_used_by_seed: &[usize], to_extract: Self::BucketData) -> Self::Value {
@@ -106,7 +106,7 @@ impl SeedEvaluator for SumOfValues {
 
     type BucketData = ();
 
-    #[inline] fn for_bucket<C: Core>(&self, _bucket_nr: usize, _first_bucket_in_window: usize, _core: &C) -> Self::BucketData { }
+    #[inline] fn for_bucket<B: BuildingState>(&self, _bucket_nr: usize, _build_state: &B) -> Self::BucketData { }
 
     #[inline] fn eval(&self, values_used_by_seed: &[usize], _bucket_data: Self::BucketData) -> Self::Value {
         values_used_by_seed.iter().sum()
@@ -183,7 +183,7 @@ where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = UsedValueSet>, 
     let simd_keys = keys.len() / 4 * 4;
     //assert!(simd_keys <= keys.len());
     let core = build_state.core();
-    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state);
     let seeds_num = build_state.seeds_num();
     'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
@@ -235,7 +235,7 @@ where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = UsedValueSet>, 
     assert!(keys.len() <= SMALL_BUCKET_LIMIT);  // seems to speeds up a bit
     let mut values_used_by_seed = arrayvec::ArrayVec::<_, SMALL_BUCKET_LIMIT>::new(); // Vec::with_capacity(keys.len());
     let core = build_state.core();
-    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state.first_bucket_in_window(), &core);
+    let seed_eval_data = seed_evaluator.for_bucket(bucket_nr, build_state);
     let seeds_num = build_state.seeds_num();
     'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
