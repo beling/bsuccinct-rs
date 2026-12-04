@@ -9,7 +9,7 @@ use std::io;
 mod seed;
 pub use seed::{SeedOnly, SeedOnlyCore, SeedEvaluator, SeedOnlyNoBump, SeedNoBumpCore, ProdOfValues, SumOfValues};
 
-pub use k::{SeedOnlyK, SeedOnlyKCore, KSeedEvaluator, KSeedEvaluatorW1, KSeedEvaluatorConf, ProdOfValuesKEval, ProdOfValuesKEvalW1, bucket_size_normalization_multiplier};
+pub use k::{SeedOnlyK, SeedOnlyKCore, KSeedEvaluator, KSeedEvaluatorConf, ProdOfValuesKEval, ProdOfValuesKEvalW1, bucket_size_normalization_multiplier};
 
 mod shift;
 pub use shift::{ShiftOnly, ShiftCore};
@@ -125,7 +125,7 @@ pub trait SeedChooserConf: SeedChooserBase {
     type SeedChooser: SeedChooser<Core = Self::Core>;
 
     /// The seed chooser that chooses the best seed in the bucket during the W=1 construction.
-    type SeedChooserW1: SeedChooserW1<Core = Self::Core>;
+    type SeedChooserW1: SeedChooser<Core = Self::Core>;
 
     /// Evaluator which compares buckets (for choosing the best one).
     type BucketEvaluator: BucketEvaluator;
@@ -195,7 +195,8 @@ pub trait SeedChooserConf: SeedChooserBase {
     }
 }
 
-/// Chooses best seed in the bucket (see [`Self::best_seed`]).
+/// Chooses best seed in the bucket (see [`Self::best_seed`]) during both
+/// the windowed and the W=1 construction.
 /// It affects the trade-off between size and evaluation and construction time.
 pub trait SeedChooser: SeedChooserBase {
 
@@ -204,19 +205,12 @@ pub trait SeedChooser: SeedChooserBase {
     /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
     /// or `u16::MAX` when `BUMPING` is `false`.
     fn best_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize) -> u16;
-}
 
-/// Chooses best seed in the bucket (see [`Self::best_w1_seed`]) during building with W=1.
-/// It affects the trade-off between size and evaluation and construction time.
-pub trait SeedChooserW1: SeedChooserBase {
-
-    /// Returns the best seed to store in the seeds array for the bucket `bucket_nr`
-    /// whose keys are given as `keys` (the other parameters of the construction are provided by `build_state`),
-    /// during building with window of size 1.
-    /// `occupied_slots` is the number of output slots occupied by the values not cleared yet.
-    /// If there is no feasible seed, returns `0` (which indicates bumping) when `BUMPING` of `Self::Core` is `true`,
-    /// or `u16::MAX` when `BUMPING` is `false`.
-    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, occupied_slots: usize) -> u16;
+    /// Returns `true` if the W=1 construction should bump the bucket
+    /// ([`Self::best_seed`] should return `0`) because `occupied_slots` output slots
+    /// are occupied and the slice has `slice_len` slots.
+    /// The default implementation never bumps.
+    #[inline(always)] fn w1_overfilled(&self, _occupied_slots: usize, _slice_len: u16) -> bool { false }
 }
 
 /// [`SeedChooserBase`] implementation which delegates to the wrapped seed chooser `SC`.

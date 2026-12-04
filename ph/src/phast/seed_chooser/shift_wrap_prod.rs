@@ -1,6 +1,6 @@
 //! [`ShiftOnlyProdWrapped`] – the PHast+ seed chooser evaluating seeds by their product.
 
-use crate::phast::{BuildingState, ComparableF64, SeedChooserBase, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, SeedChooserW1, shift_wrap::Multiplier}};
+use crate::phast::{BuildingState, ComparableF64, SeedChooserBase, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, shift_wrap::Multiplier}};
 use super::SeedChooser;
 
 /// [`SeedChooser`] to build (1-)perfect functions called *PHast+ with wrapping*.
@@ -372,14 +372,5 @@ impl<const MULTIPLIER: u8> SeedChooser for ShiftOnlyProdWrapped<MULTIPLIER> {
             }
             (best_plus_multiplier / MULTIPLIER as usize) as u16
         }
-    }
-}
-
-/// Chooses the seed exactly as [`SeedChooser::best_seed`] does:
-/// [`ShiftOnlyProdWrapped`] does not use the window contents.
-impl<const MULTIPLIER: u8> SeedChooserW1 for ShiftOnlyProdWrapped<MULTIPLIER> {
-    #[inline(always)]
-    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
     }
 }

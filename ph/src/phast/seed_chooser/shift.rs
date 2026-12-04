@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::phast::{BuildingState, SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::{SeedChooserConf, SeedChooserW1}};
+use crate::phast::{BuildingState, SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::SeedChooserConf};
 use super::SeedChooser;
 
 /// Returns whether two (or more) keys share the same value
@@ -224,12 +224,5 @@ impl SeedChooser for ShiftOnly {
         0
     }
 
-}
-
-impl SeedChooserW1 for ShiftOnly {
-    #[inline(always)]
-    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
-    }
 }
 

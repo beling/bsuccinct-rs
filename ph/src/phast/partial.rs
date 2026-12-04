@@ -3,7 +3,7 @@
 use dyn_size_of::GetSize;
 use voracious_radix_sort::RadixSort;
 
-use crate::{phast::{Conf, SeedChooser, SeedChooserConf, SeedChooserCore, SeedOnlyCore, builder::{BuildConf, W1BuildConf, build_mt, build_st, build_w1_mt, build_w1_st}, conf::{Core, CoreConf}, evaluator::BucketEvaluator, function::SeedEx, seed_chooser::SeedChooserW1}, seeds::SeedSize};
+use crate::{phast::{Conf, SeedChooser, SeedChooserConf, SeedChooserCore, SeedOnlyCore, builder::{BuildConf, W1BuildConf, build_mt, build_st, build_w1_mt, build_w1_st}, conf::{Core, CoreConf}, evaluator::BucketEvaluator, function::SeedEx}, seeds::SeedSize};
 use std::hash::{BuildHasher, Hash, RandomState};
 
 /// Map-or-bump function that assigns different numbers to some keys and `None` to other.
@@ -247,7 +247,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S> Partial<C, SS, SCC, S> {
 
     fn build_w1_st<'k, SC>(hashes: &'k mut [u64], seed_size: SS, core: C, hasher: S, seed_chooser: SC)
      -> (Self, W1BuildConf<'k, C, SS, SC>)
-        where SC: SeedChooserW1<Core=SCC>
+        where SC: SeedChooser<Core=SCC>
     {
         hashes.voracious_sort();
         let (seeds, build_conf) = build_w1_st(hashes, core, seed_size, seed_chooser.clone());
@@ -261,7 +261,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S> Partial<C, SS, SCC, S> {
 
     fn build_w1_mt<'k, SC>(hashes: &'k mut [u64], seed_size: SS, core: C, threads_num: usize, hasher: S, seed_chooser: SC)
      -> (Self, W1BuildConf<'k, C, SS, SC>)
-        where SC: SeedChooserW1<Core=SCC>
+        where SC: SeedChooser<Core=SCC>
     {
         if threads_num == 1 { return Self::build_w1_st(hashes, seed_size, core, hasher, seed_chooser); }
         hashes.voracious_mt_sort(threads_num);
@@ -379,8 +379,8 @@ mod tests {
         verify_partial_w1(&f, &hashes, unassigned);
     }
 
-    /// Verifies the W=1 construction with a k-perfect chooser for `k=1`,
-    /// which uses the dedicated W=1 seed chooser and seed evaluator of [`SeedOnlyK`].
+    /// Verifies the W=1 construction with the k-perfect chooser [`SeedOnlyK`],
+    /// which uses the dedicated W=1 seed evaluator of [`SeedOnlyK`].
     #[test]
     fn w1_construction_k1() {
         let conf = Conf::default_generic8_k(1);

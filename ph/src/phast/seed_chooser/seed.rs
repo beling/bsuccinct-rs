@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{fmph::SeedSize, phast::{BuildingState, ComparableF64, Core, SeedChooser, SeedChooserBase, SeedChooserCore, SeedChooserW1, Weights, cyclic::UsedValueSet, seed_chooser::SeedChooserConf}};
+use crate::{fmph::SeedSize, phast::{BuildingState, ComparableF64, Core, SeedChooser, SeedChooserBase, SeedChooserCore, Weights, cyclic::UsedValueSet, seed_chooser::SeedChooserConf}};
 
 /// Evaluate (harness of) seed for (1-)perfect function.
 /// Seed with the lowest value is used.
@@ -361,15 +361,6 @@ impl<SE: SeedEvaluator> SeedChooser for SeedOnly<SE> {
     }
 }
 
-/// Chooses the seed exactly as [`SeedChooser::best_seed`] does,
-/// because [`SeedOnly`] does not use the window contents.
-impl<SE: SeedEvaluator> SeedChooserW1 for SeedOnly<SE> {
-    #[inline(always)]
-    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
-    }
-}
-
 /// `SeedChooserCore` that passes all seed bits to hash function and do not use shifting.
 /// It does not allow for bumping (each seed value is a real seed).
 #[derive(Clone, Copy)]
@@ -451,15 +442,6 @@ impl<SE: SeedEvaluator> SeedChooser for SeedOnlyNoBump<SE> {
             }
         };
         best_seed
-    }
-}
-
-/// Chooses the seed exactly as [`SeedChooser::best_seed`] does,
-/// because [`SeedOnlyNoBump`] does not use the window contents.
-impl<SE: SeedEvaluator> SeedChooserW1 for SeedOnlyNoBump<SE> {
-    #[inline(always)]
-    fn best_w1_seed<B: BuildingState<SeedChooser = Self>>(build_state: &mut B, keys: &[u64], bucket_nr: usize, _occupied_slots: usize) -> u16 {
-        <Self as SeedChooser>::best_seed(build_state, keys, bucket_nr)
     }
 }
 
