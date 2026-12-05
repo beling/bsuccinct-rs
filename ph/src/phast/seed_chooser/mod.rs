@@ -7,7 +7,7 @@ mod k;
 use std::io;
 
 mod seed;
-pub use seed::{SeedOnly, SeedOnlyCore, SeedEvaluator, SeedOnlyNoBump, SeedNoBumpCore, ProdOfValues, SumOfValues};
+pub use seed::{SeedOnly, SeedOnlyCore, SeedEvaluator, SeedOnlyNoBump, SeedNoBumpCore, ProdOfValues, ProdOfValuesW1, SumOfValues};
 
 pub use k::{SeedOnlyK, SeedOnlyKCore, KSeedEvaluator, KSeedEvaluatorConf, ProdOfValuesKEval, ProdOfValuesKEvalW1, bucket_size_normalization_multiplier};
 
@@ -192,8 +192,12 @@ pub trait SeedChooser: SeedChooserConf {
     /// Returns `true` if the W=1 construction should bump the bucket
     /// ([`Self::best_seed`] should return `0`) because `occupied_slots` output slots
     /// are occupied and the slice has `slice_len` slots.
-    /// The default implementation never bumps.
-    #[inline(always)] fn w1_overfilled(&self, _occupied_slots: usize, _slice_len: u16) -> bool { false }
+    /// 
+    /// The default implementation bumps the bucket if at least half of the slice is occupied,
+    /// which leaves enough free slots for the remaining buckets.
+    #[inline(always)] fn w1_overfilled(&self, occupied_slots: usize, slice_len: u16) -> bool {
+        2 * occupied_slots > self.k() as usize * slice_len as usize
+    }
 }
 
 /// [`SeedChooserBase`] implementation which delegates to the wrapped seed chooser `SC`.

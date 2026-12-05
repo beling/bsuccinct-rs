@@ -838,9 +838,9 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
     /// Returns the best seed for the given bucket (`0` means that the bucket is bumped).
     #[inline(always)]
     fn best_seed(&mut self) -> u16 {
+        if self.conf.seed_chooser.w1_overfilled(self.occupied_slots, self.conf.core.slice_len()) { return 0; }
         let keys = &self.conf.keys[self.bucket_begin[self.bucket_nr]..self.bucket_begin[self.bucket_nr+1]];
         let bucket_nr = self.bucket_nr;
-        if self.conf.seed_chooser.w1_overfilled(self.occupied_slots, self.conf.core.slice_len()) { return 0; }
         SC::best_seed(self, keys, bucket_nr)
     }
 

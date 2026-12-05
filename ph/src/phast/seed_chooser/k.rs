@@ -449,13 +449,6 @@ impl<SE: KSeedEvaluator> SeedChooser for SeedOnlyK<SE> {
         };
         best_seed
     }
-
-    /// Bumps the bucket if at least half of the slice is occupied,
-    /// which leaves enough free slots for the remaining buckets.
-    #[inline(always)]
-    fn w1_overfilled(&self, occupied_slots: usize, slice_len: u16) -> bool {
-        2 * occupied_slots > self.k() as usize * slice_len as usize
-    }
 }
 
 

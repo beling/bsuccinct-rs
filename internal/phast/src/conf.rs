@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use ph::{fmph::Bits8, phast::{Generic, ProdOfValues, ProdOfValuesKEvalW1, RandomPlacement, SeedChooserConf, SeedOnly, SeedOnlyK, Turbo, Weights, bucket_size_normalization_multiplier}, seeds::{BitsFast, SeedSize}, utils::verify_partial_kphf};
+use ph::{fmph::Bits8, phast::{Generic, ProdOfValues, ProdOfValuesKEvalW1, ProdOfValuesW1, RandomPlacement, SeedChooserConf, SeedOnly, SeedOnlyK, Turbo, Weights, bucket_size_normalization_multiplier}, seeds::{BitsFast, SeedSize}, utils::verify_partial_kphf};
 
 use crate::{benchmark::{Result, benchmark}, function::{Function, PartialFunction}, optim::{Cost, CostFn, DeltaWeightsCost, PerfectLog0Cost, PerfectLog1Cost, PerfectLogCost, PerfectProdAndWeightsCost, PerfectProdAndWeightsCost6, PerfectProdK4AndWeightsCost6, PerfectProdKAndWeightsCost, PerfectProdKAndWeightsCost6, PerfectProdKCost, ProdOfValuesCost, WGenericProdOfValues, WeightsCost, WeightsCost4, WeightsCost6}, partial::{partial, partial_w1, partialml}};
 
@@ -490,18 +490,11 @@ impl Conf {
     }
 
     pub fn run_partial_prod<SS: SeedSize>(&self, seed_size: SS) {
-        if self.k == 1 {
-            if self.w1 {
-                //self.run_partial_w1(seed_size, SeedOnly())
-            } else {
-                self.run_partial(seed_size, SeedOnly(ProdOfValues))
-            }
-        } else {
-            if self.w1 {
-                self.run_partial_w1(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValuesKEvalW1))
-            } else {
-                self.run_partial(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValues))
-            }
+        match (self.k, self.w1) {
+            (1, true) => self.run_partial_w1(seed_size, SeedOnly(ProdOfValuesW1)),
+            (1, false) => self.run_partial(seed_size, SeedOnly(ProdOfValues)),
+            (_, true) => self.run_partial_w1(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValuesKEvalW1)),
+            (_, false) => self.run_partial(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValues)),
         }
     }
 
