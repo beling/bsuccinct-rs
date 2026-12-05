@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use ph::{fmph::Bits8, phast::{Generic, RandomPlacement, SeedChooserConf, Turbo, Weights, bucket_size_normalization_multiplier}, seeds::{BitsFast, SeedSize}, utils::verify_partial_kphf};
+use ph::{fmph::Bits8, phast::{Generic, ProdOfValues, ProdOfValuesKEvalW1, RandomPlacement, SeedChooserConf, SeedOnly, SeedOnlyK, Turbo, Weights, bucket_size_normalization_multiplier}, seeds::{BitsFast, SeedSize}, utils::verify_partial_kphf};
 
 use crate::{benchmark::{Result, benchmark}, function::{Function, PartialFunction}, optim::{Cost, CostFn, DeltaWeightsCost, PerfectLog0Cost, PerfectLog1Cost, PerfectLogCost, PerfectProdAndWeightsCost, PerfectProdAndWeightsCost6, PerfectProdK4AndWeightsCost6, PerfectProdKAndWeightsCost, PerfectProdKAndWeightsCost6, PerfectProdKCost, ProdOfValuesCost, WGenericProdOfValues, WeightsCost, WeightsCost4, WeightsCost6}, partial::{partial, partial_w1, partialml}};
 
@@ -467,15 +467,41 @@ impl Conf {
     }
 
     /// Runs the benchmark of a partial function built by `partial`, or by `partialml` if the multi-level flag is set.
+    pub fn run_partial_w1<SS: SeedSize, SC: SeedChooserConf>(&self, seed_size: SS, seed_chooser: SC) {
+        let bucket_size100: u32 = self.bucket_size().into();
+        let threads_num = self.threads();
+        if self.multi_level {
+            //self.runp(|keys| partial_w1(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
+            unimplemented!("multi_level for W=1")
+        } else {
+            self.runp(|keys| partial_w1(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
+        }
+    }
+
+    /// Runs the benchmark of a partial function built by `partial`, or by `partialml` if the multi-level flag is set.
     pub fn run_partial<SS: SeedSize, SC: SeedChooserConf>(&self, seed_size: SS, seed_chooser: SC) {
         let bucket_size100: u32 = self.bucket_size().into();
         let threads_num = self.threads();
-        if self.w1 {
-            self.runp(|keys| partial_w1(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
-        } else if self.multi_level {
+        if self.multi_level {
             self.runp(|keys| partialml(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
         } else {
             self.runp(|keys| partial(keys, self.params(seed_size, bucket_size100), threads_num, seed_chooser.clone()))
+        }
+    }
+
+    pub fn run_partial_prod<SS: SeedSize>(&self, seed_size: SS) {
+        if self.k == 1 {
+            if self.w1 {
+                //self.run_partial_w1(seed_size, SeedOnly())
+            } else {
+                self.run_partial(seed_size, SeedOnly(ProdOfValues))
+            }
+        } else {
+            if self.w1 {
+                self.run_partial_w1(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValuesKEvalW1))
+            } else {
+                self.run_partial(seed_size, SeedOnlyK::with_evaluator(self.k, ProdOfValues))
+            }
         }
     }
 

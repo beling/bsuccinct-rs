@@ -5,8 +5,8 @@ use std::io;
 use binout::{AsIs, Serializer};
 use bitm::ceiling_div;
 
-use crate::phast::{BuildingState, ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, seed_chooser::SeedChooserConf, space_lower_bound};
-use super::{SeedChooser, SeedChooserBase};
+use crate::phast::{BuildingState, ProdCmp, ProdOfValues, SeedChooserCore, SeedEvaluator, SumOfValues, Weights, conf::Core, cyclic::FreeValueMultiSetU16, space_lower_bound};
+use super::{SeedChooser, SeedChooserConf};
 
 /// Returns the multiplier that allows obtaining a bucket size of `k`-perfect function from a bucket size of 1-perfect function.
 pub fn bucket_size_normalization_multiplier(k: u16) -> f64 {
@@ -22,25 +22,19 @@ pub fn bucket_size_normalization_multiplier(k: u16) -> f64 {
 /// as well as those that can only construct `KSeedEvaluator`
 /// (in which case the parameters are selected automatically).
 pub trait KSeedEvaluatorConf: Clone + Sync {
-    /// Type of evaluator used by the windowed construction.
+    /// Type of evaluator.
     type KSeedEvaluator: KSeedEvaluator;
-
-    /// Type of evaluator used by the W=1 construction.
-    type KSeedEvaluatorW1: KSeedEvaluator;
 
     /// Returns evaluator for given `k`, `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator;
  
     /// Returns bucket evaluator that works well with seed evaluator returned by `seed_evaluator_k`.
     fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights;
-
-    /// Returns evaluator for the W=1 construction, for given `k`, `bits_per_seed`, `slice_len` and `loading_factor_1000` (1000× desired loading factor).
-    fn seed_evaluator_w1_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluatorW1;
 }
 
 /// Evaluate (harness of) seed for k-perfect function.
 /// Seed with the lowest value is used.
-pub trait KSeedEvaluator: Clone + Sync {
+pub trait KSeedEvaluator: KSeedEvaluatorConf<KSeedEvaluator=Self> {
     /// Type of evaluation value.
     type Value: PartialEq + PartialOrd + Ord;
 
@@ -82,9 +76,7 @@ impl KSeedEvaluator for SumOfValues {
 
 impl KSeedEvaluatorConf for SumOfValues {
     type KSeedEvaluator = Self;
-    type KSeedEvaluatorW1 = Self;
     #[inline] fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluator { SumOfValues }
-    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 { SumOfValues }
     #[inline] fn bucket_evaluator_k(&self, _k: u16, bits_per_seed: u8, slice_len: u16, _loading_factor_1000: u16) -> Weights {
         SumOfValues.bucket_evaluator(bits_per_seed, slice_len)
     }
@@ -163,7 +155,6 @@ fn combine(p: &[i32; 7], n: &[i32; 7], nw: f64) -> [i32; 7] {
 
 impl KSeedEvaluatorConf for ProdOfValues {
     type KSeedEvaluator = ProdOfValuesKEval;
-    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
 
     fn seed_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::KSeedEvaluator {       
         let (pk, nk) = prod_for(k, bits_per_seed, slice_len, loading_factor_1000);
@@ -177,10 +168,6 @@ impl KSeedEvaluatorConf for ProdOfValues {
         Weights(if let Some(nk) = nk {
             combine(&pk.1, &nk.1, next_weight(pk.0, k, nk.0))
         } else { pk.1 })
-    }
-    
-    #[inline] fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
-        ProdOfValuesKEvalW1
     }
 }
 
@@ -208,16 +195,12 @@ impl ProdOfValuesKEval {
 
 impl KSeedEvaluatorConf for ProdOfValuesKEval {
     type KSeedEvaluator = Self;
-    type KSeedEvaluatorW1 = ProdOfValuesKEvalW1;
     fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self { 
         //let mut r= *self; r.free_shift += k as f64; r 
         *self
     }
     fn bucket_evaluator_k(&self, k: u16, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Weights {
         ProdOfValues.bucket_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
-    }
-    fn seed_evaluator_w1_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::KSeedEvaluatorW1 {
-        ProdOfValuesKEvalW1
     }
 }
 
@@ -248,6 +231,18 @@ impl KSeedEvaluator for ProdOfValuesKEval {
 /// the W=1 counterpart of [`ProdOfValuesKEval`].
 #[derive(Clone, Copy)]
 pub struct ProdOfValuesKEvalW1;
+
+impl KSeedEvaluatorConf for ProdOfValuesKEvalW1 {
+    type KSeedEvaluator = Self;
+    fn seed_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self { 
+        //let mut r= *self; r.free_shift += k as f64; r 
+        *self
+    }
+    fn bucket_evaluator_k(&self, _k: u16, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Weights {
+        //ProdOfValues.bucket_evaluator_k(k, bits_per_seed, slice_len, loading_factor_1000)
+        unimplemented!("ProdOfValuesKEvalW1 should not be used with windowed builder")
+    }
+}
 
 impl KSeedEvaluator for ProdOfValuesKEvalW1 {
     type Value = ProdCmp;
@@ -306,7 +301,7 @@ impl SeedChooserCore for SeedOnlyKCore {
 /// It chooses best seed with quite strong hasher, without shift component,
 /// which should lead to quite small size, but long construction time.
 #[derive(Clone, Copy)]
-pub struct SeedOnlyK<SE = ProdOfValuesKEval> {
+pub struct SeedOnlyK<SE: KSeedEvaluatorConf = ProdOfValuesKEval> {
     /// Seed evaluator used to compare the seeds of a bucket
     /// (a concrete evaluator obtained from `SE` for the actual parameters).
     pub seed_evaluator: SE,
@@ -314,8 +309,11 @@ pub struct SeedOnlyK<SE = ProdOfValuesKEval> {
     pub core: SeedOnlyKCore,
 }
 
-/// [`SeedChooserBase`] implementation for [`SeedOnlyK`]; it does not depend on the seed evaluator `SE`.
-impl<SE: Clone + Sync> SeedChooserBase for SeedOnlyK<SE> {
+impl<SE: KSeedEvaluatorConf> SeedChooserConf for SeedOnlyK<SE> {
+
+    type SeedChooser = SeedOnlyK<SE::KSeedEvaluator>;
+
+    type BucketEvaluator = Weights;
 
     type Core = SeedOnlyKCore;
 
@@ -338,26 +336,10 @@ impl<SE: Clone + Sync> SeedChooserBase for SeedOnlyK<SE> {
     }
 
     #[inline(always)] fn core(&self) -> Self::Core { self.core }
-}
-
-impl<SE: KSeedEvaluatorConf> SeedChooserConf for SeedOnlyK<SE> {
-
-    type SeedChooser = SeedOnlyK<SE::KSeedEvaluator>;
-
-    type SeedChooserW1 = SeedOnlyK<SE::KSeedEvaluatorW1>;
-
-    type BucketEvaluator = Weights;
 
     #[inline(always)] fn seed_chooser(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooser {
         SeedOnlyK::<SE::KSeedEvaluator> {
             seed_evaluator: self.seed_evaluator.seed_evaluator_k(self.k(), bits_per_seed, slice_len, loading_factor_1000),
-            core: self.core,
-        }
-    }
-
-    fn seed_chooser_w1(&self, bits_per_seed: u8, slice_len: u16, loading_factor_1000: u16) -> Self::SeedChooserW1 {
-        SeedOnlyK::<SE::KSeedEvaluatorW1> {
-            seed_evaluator: self.seed_evaluator.seed_evaluator_w1_k(self.k(), bits_per_seed, slice_len, loading_factor_1000),
             core: self.core,
         }
     }
@@ -429,7 +411,7 @@ where B: BuildingState, B::SeedChooser: SeedChooser<UsedValues = FreeValueMultiS
     let k = build_state.seed_chooser().k();
     let bucket_data = seed_evaluator.for_bucket(bucket_nr, build_state);
     let seeds_num = build_state.seeds_num();
-    'outer: for seed in <B::SeedChooser as SeedChooserBase>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
+    'outer: for seed in <B::SeedChooser as SeedChooserConf>::Core::FIRST_SEED..seeds_num {    // seed=0 is special = no seed,
         values_used_by_seed.clear();
         for key in keys.iter().copied() {
             let value = build_state.seed_chooser().f(key, seed, &core);
@@ -854,17 +836,3 @@ const PROD_S8_L1024_A91: [(u16, [i32; 7], ProdOfValuesKEval); 2] = [   // for W=
 //L=2048: 1.54%  0, 882611, 887325, 1306550, 1377890, 1404247, 1416673  value_shift: 0.003875, free_shift: 0.286924, window_weight: 0.364786
 //L=4096: 1.48%  0, 18845, 1717215, 2155956, 2235833, 2344335, 2369368  value_shift: 0.007334, free_shift: 0.400328, window_weight: 0.371568
 //L=8192: 2.18%  0, 133892, 138134, 226826, 318630, 319382, 354491  value_shift: 0.003344, free_shift: 0.591322, window_weight: 0.990399
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Compile-time check: [`SeedOnlyK`] is a [`SeedChooser`] for the W=1 evaluator
-    /// [`ProdOfValuesKEvalW1`], which is not a configuration
-    /// (it does not implement [`KSeedEvaluatorConf`]).
-    #[test]
-    fn w1_evaluator_is_seed_chooser() {
-        fn assert_seed_chooser<SC: SeedChooser>() {}
-        assert_seed_chooser::<SeedOnlyK<ProdOfValuesKEvalW1>>();
-    }
-}

@@ -4,7 +4,7 @@ use std::io;
 
 use binout::{AsIs, Serializer};
 
-use crate::phast::{BuildingState, SeedChooserBase, SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::SeedChooserConf};
+use crate::phast::{BuildingState, SeedChooserCore, Weights, conf::{Core, mix_key_seed}, cyclic::{CyclicSet, UsedValueSet}, seed_chooser::SeedChooserConf};
 use super::SeedChooser;
 
 
@@ -274,7 +274,11 @@ fn shift_only_wrapped_bucket_evaluator_m3(bits_per_seed: u8, slice_len: u16) -> 
 }
 
 /// [`SeedChooserBase`] implementation for [`ShiftOnlyWrapped`].
-impl<const MULTIPLIER: u8> SeedChooserBase for ShiftOnlyWrapped<MULTIPLIER> {
+impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyWrapped<MULTIPLIER> {
+
+    type SeedChooser = Self;
+
+    type BucketEvaluator = Weights;
 
     type Core = ShiftWrappedCore<MULTIPLIER>;
 
@@ -289,21 +293,9 @@ impl<const MULTIPLIER: u8> SeedChooserBase for ShiftOnlyWrapped<MULTIPLIER> {
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
-}
 
-impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyWrapped<MULTIPLIER> {
-
-    type SeedChooser = Self;
-
-    type SeedChooserW1 = Self;
-
-    type BucketEvaluator = Weights;
     
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
-        *self
-    }
-
-    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
@@ -460,7 +452,11 @@ impl<const MULTIPLIER: u8> SeedChooserCore for ShiftSeedCore<MULTIPLIER> {
 pub struct ShiftSeedWrapped<const MULTIPLIER: u8>(pub u8);
 
 /// [`SeedChooserBase`] implementation for [`ShiftSeedWrapped`].
-impl<const MULTIPLIER: u8> SeedChooserBase for ShiftSeedWrapped<MULTIPLIER> {
+impl<const MULTIPLIER: u8> SeedChooserConf for ShiftSeedWrapped<MULTIPLIER> {
+
+    type SeedChooser = Self;
+
+    type BucketEvaluator = Weights;
 
     type Core = ShiftSeedCore<MULTIPLIER>;
 
@@ -475,21 +471,8 @@ impl<const MULTIPLIER: u8> SeedChooserBase for ShiftSeedWrapped<MULTIPLIER> {
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
-}
-
-impl<const MULTIPLIER: u8> SeedChooserConf for ShiftSeedWrapped<MULTIPLIER> {
-
-    type SeedChooser = Self;
-
-    type SeedChooserW1 = Self;
-
-    type BucketEvaluator = Weights;
 
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
-        *self
-    }
-
-    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 

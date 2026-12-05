@@ -76,7 +76,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     pub fn with_hashes_bps_core_w1_sc_u<SC>(hashes: &mut [u64], seed_size: SS, core: C, seed_chooser: SC, loading_factor_1000: u16) -> (Self, usize)
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
         let (f, build_conf) = Self::build_w1_st(hashes, seed_size, core, (), seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)
@@ -87,7 +87,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_threads_sc_u<SC>(hashes: &mut [u64], seed_size: SS, core: C, threads_num: usize, seed_chooser: SC, loading_factor_1000: u16) -> (Self, usize)
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
         let (f, build_conf) = Self::build_w1_mt(hashes, seed_size, core, threads_num, (), seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)
@@ -97,7 +97,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_sc<SC>(hashes: &mut [u64], seed_size: SS, core: C, seed_chooser: SC, loading_factor_1000: u16) -> Self
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
         Self::build_w1_st(hashes, seed_size, core, (), seed_chooser).0
     }
 
@@ -105,7 +105,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore> Partial<C, SS, SCC, ()> {
     fn with_hashes_bps_core_w1_threads_sc<SC>(hashes: &mut [u64], seed_size: SS, core: C, threads_num: usize, seed_chooser: SC, loading_factor_1000: u16) -> Self
         where SC: SeedChooserConf<Core = SCC>
     {
-        let seed_chooser = seed_chooser.seed_chooser_w1(seed_size.into(), core.slice_len(), loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser(seed_size.into(), core.slice_len(), loading_factor_1000);
         Self::build_w1_mt(hashes, seed_size, core, threads_num, (), seed_chooser).0
     }
 
@@ -328,7 +328,7 @@ impl<C: Core, SS: SeedSize, SCC: SeedChooserCore, S: BuildHasher> Partial<C, SS,
     {
         let mut hashes: Box<[_]> = keys.map(|k| conf.hasher.hash_one(k)).collect();
         let core = seed_chooser.f_core_lf(hashes.len(), conf.loading_factor_1000, &conf.core_conf, conf.bits_per_seed());
-        let seed_chooser = seed_chooser.seed_chooser_w1(conf.seed_size.into(), core.slice_len(), conf.loading_factor_1000);
+        let seed_chooser = seed_chooser.seed_chooser(conf.seed_size.into(), core.slice_len(), conf.loading_factor_1000);
         let (f, build_conf) = Self::build_w1_st(&mut hashes, conf.seed_size, core, conf.hasher, seed_chooser);
         let unassigned = build_conf.bumped_len(&f.seeds.seeds);
         (f, unassigned)

@@ -1,6 +1,6 @@
 //! [`ShiftOnlyProdWrapped`] – the PHast+ seed chooser evaluating seeds by their product.
 
-use crate::phast::{BuildingState, ComparableF64, SeedChooserBase, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, shift_wrap::Multiplier}};
+use crate::phast::{BuildingState, ComparableF64, ShiftWrappedCore, WINDOW_SIZE, Weights, conf::Core, cyclic::UsedValueSet, seed_chooser::{SeedChooserConf, shift_wrap::Multiplier}};
 use super::SeedChooser;
 
 /// [`SeedChooser`] to build (1-)perfect functions called *PHast+ with wrapping*.
@@ -203,7 +203,11 @@ fn shift_only_prod_wrapped_bucket_evaluator_m3(bits_per_seed: u8, slice_len: u16
 }
 
 /// [`SeedChooserBase`] implementation for [`ShiftOnlyProdWrapped`].
-impl<const MULTIPLIER: u8> SeedChooserBase for ShiftOnlyProdWrapped<MULTIPLIER> {
+impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyProdWrapped<MULTIPLIER> {
+
+    type SeedChooser = Self;
+
+    type BucketEvaluator = Weights;
 
     type Core = ShiftWrappedCore<MULTIPLIER>;
 
@@ -218,21 +222,8 @@ impl<const MULTIPLIER: u8> SeedChooserBase for ShiftOnlyProdWrapped<MULTIPLIER> 
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
-}
-
-impl<const MULTIPLIER: u8> SeedChooserConf for ShiftOnlyProdWrapped<MULTIPLIER> {
-
-    type SeedChooser = Self;
-
-    type SeedChooserW1 = Self;
-
-    type BucketEvaluator = Weights;
 
     fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
-        *self
-    }
-
-    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 

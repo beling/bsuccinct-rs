@@ -4,7 +4,7 @@ use std::{cmp::Reverse, collections::BinaryHeap, ops::Range};
 use bitm::{BitAccess, BitVec};
 use rayon::iter::{IntoParallelRefMutIterator, ParallelIterator};
 
-use crate::{phast::{ProdOfValues, SeedChooserBase, conf::Core}, seeds::SeedSize};
+use crate::{phast::{ProdOfValues, SeedChooserConf, conf::Core}, seeds::SeedSize};
 use super::{cyclic::CyclicSet, evaluator::BucketEvaluator, seed_chooser::{SeedChooser, SeedChooserCore, SeedOnlyNoBump}, MAX_WINDOW_SIZE, WINDOW_SIZE};
 use rayon::prelude::*;
 
@@ -89,7 +89,7 @@ pub fn bucket_begin_mt<C: Core>(keys: &[u64], conf: &C, threads_num: usize) -> B
 }
 
 /// Read-only data shared by all threads during the construction.
-pub(crate) struct BuildConf<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooserBase> {
+pub(crate) struct BuildConf<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooserConf> {
     /// Core used to map key hashes to buckets, slices and values.
     core: C,
     /// Maximum number of buckets in the window (span).
@@ -116,7 +116,7 @@ fn construct_unassigned(output_range: usize) -> Box<[u64]> {
     unassigned_values
 }
 
-impl<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooserBase> BuildConf<'k, C, BE, SS, SC> {
+impl<'k, C: Core, BE: BucketEvaluator, SS: SeedSize, SC: SeedChooserConf> BuildConf<'k, C, BE, SS, SC> {
     /// Constructs `BuildConf` and a zeroed vector of seeds; `span_limit` is the window size
     /// (the maximum number of buckets in the priority queue),
     /// `bucket_begin` contains the begin indexes of the buckets in `keys`.
@@ -305,7 +305,7 @@ pub trait BuildingState {
     type Core: Core;
 
     /// Seed chooser used by the builder.
-    type SeedChooser: SeedChooserBase;
+    type SeedChooser: SeedChooserConf;
 
     /// Returns the core used to map key hashes to buckets, slices and values.
     fn core(&self) -> Self::Core;
@@ -317,7 +317,7 @@ pub trait BuildingState {
     fn first_bucket_in_window(&self) -> usize;
 
     /// Returns the values used by the keys whose buckets have already been processed.
-    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues;
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues;
 
     /// Returns the seed chooser used by the builder.
     fn seed_chooser(&self) -> &Self::SeedChooser;
@@ -411,7 +411,7 @@ pub trait BuildingState {
     )),
     repr(align(64))
 )]
-struct ThreadBuilder<'k, C: Core, SC: SeedChooserBase, BE: BucketEvaluator, SS: SeedSize> {
+struct ThreadBuilder<'k, C: Core, SC: SeedChooserConf, BE: BucketEvaluator, SS: SeedSize> {
     /// Read-only data shared with the other threads.
     conf: &'k BuildConf<'k, C, BE, SS, SC>,
 
@@ -581,7 +581,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingSt
     }
 
     #[inline(always)]
-    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues {
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues {
         &mut self.used_values
     }
 
@@ -599,7 +599,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingSt
 ///
 /// It is a simplified version of [`BuildConf`], without the window size (`span_limit`)
 /// and the bucket evaluator, which are not needed when the window has a fixed size of one.
-pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooserBase> {
+pub(crate) struct W1BuildConf<'k, C: Core, SS: SeedSize, SC: SeedChooserConf> {
     /// Core used to map key hashes to buckets, slices and values.
     core: C,
     /// Sorted array of key hashes.
@@ -880,7 +880,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> BuildingState for W1ThreadBuild
     }
 
     #[inline(always)]
-    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserBase>::UsedValues {
+    fn used_values(&mut self) -> &mut <Self::SeedChooser as SeedChooserConf>::UsedValues {
         &mut self.used_values
     }
 

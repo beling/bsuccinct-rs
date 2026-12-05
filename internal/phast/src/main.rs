@@ -76,16 +76,14 @@ fn main() {
         (Method::perfectlog1, k, b, false) =>
             conf.run_of(perfect, BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF1)),
 
-        (Method::phast|Method::phast2|Method::perfect, 1, 8, true) => conf.run_partial(Bits8, SeedOnly(ProdOfValues)),
-        (Method::phast|Method::phast2|Method::perfect, 1, b, true) => conf.run_partial(BitsFast(b), SeedOnly(ProdOfValues)),
-        (Method::phast|Method::phast2|Method::perfect, k, 8, true) => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, ProdOfValues)),
-        (Method::perfectlog, k, 8, true) => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF)),
-        (Method::perfectlog0, k, 8, true) => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF0)),
-        (Method::perfectlog1, k, 8, true) => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF1)),
-        (Method::phast|Method::phast2|Method::perfect, k, b, true) => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, ProdOfValues)),
-        (Method::perfectlog, k, b, true) => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF)),
-        (Method::perfectlog0, k, b, true) => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF0)),
-        (Method::perfectlog1, k, b, true) => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF1)),
+        (Method::phast|Method::phast2|Method::perfect, _, 8, true) => conf.run_partial_prod(Bits8),
+        (Method::phast|Method::phast2|Method::perfect, _, b, true) => conf.run_partial_prod(BitsFast(b)),
+        (Method::perfectlog, k, 8, true) if !conf.w1 => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF)),
+        (Method::perfectlog0, k, 8, true) if !conf.w1 => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF0)),
+        (Method::perfectlog1, k, 8, true) if !conf.w1 => conf.run_partial(Bits8, SeedOnlyK::with_evaluator(k, SumOfLogValuesF1)),
+        (Method::perfectlog, k, b, true) if !conf.w1 => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF)),
+        (Method::perfectlog0, k, b, true) if !conf.w1 => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF0)),
+        (Method::perfectlog1, k, b, true) if !conf.w1 => conf.run_partial(BitsFast(b), SeedOnlyK::with_evaluator(k, SumOfLogValuesF1)),
 
         (Method::pluswrap { multiplier: 1 }, 1, 8, false) if turbo => conf.run_turbo(phast, ShiftOnlyWrapped::<1>),
         (Method::pluswrap { multiplier: 2 }, 1, 8, false) if turbo => conf.run_turbo(phast, ShiftOnlyWrapped::<2>),
@@ -132,34 +130,34 @@ fn main() {
         (Method::pluswrap2 { multiplier: 3 }, 1, b, false) => conf.run_of(phast2, BitsFast(b), ShiftOnlyProdWrapped::<3>),
         (Method::pluswrap2 { multiplier: 5 }, 1, b, false) => conf.run_of(phast2, BitsFast(b), ShiftOnlyProdWrapped::<5>),
 
-        (Method::pluswrap { multiplier: 1 } | Method::pluswrap2sum { multiplier: 1 }, 1, 8, true) =>
+        (Method::pluswrap { multiplier: 1 } | Method::pluswrap2sum { multiplier: 1 }, 1, 8, true) if !conf.w1 =>
             conf.run_partial(Bits8, ShiftOnlyWrapped::<1>),
-        (Method::pluswrap { multiplier: 2 } | Method::pluswrap2sum { multiplier: 2 }, 1, 8, true) =>
+        (Method::pluswrap { multiplier: 2 } | Method::pluswrap2sum { multiplier: 2 }, 1, 8, true) if !conf.w1 =>
             conf.run_partial(Bits8, ShiftOnlyWrapped::<2>),
-        (Method::pluswrap { multiplier: 3 } | Method::pluswrap2sum { multiplier: 3 }, 1, 8, true) =>
+        (Method::pluswrap { multiplier: 3 } | Method::pluswrap2sum { multiplier: 3 }, 1, 8, true) if !conf.w1 =>
             conf.run_partial(Bits8, ShiftOnlyWrapped::<3>),
-        (Method::pluswrap { multiplier: 5 } | Method::pluswrap2sum { multiplier: 5 }, 1, 8, true) =>
+        (Method::pluswrap { multiplier: 5 } | Method::pluswrap2sum { multiplier: 5 }, 1, 8, true) if !conf.w1 =>
             conf.run_partial(Bits8, ShiftOnlyWrapped::<5>),
-        (Method::pluswrap { multiplier: 7 } | Method::pluswrap2sum { multiplier: 7 }, 1, 8, true) =>
+        (Method::pluswrap { multiplier: 7 } | Method::pluswrap2sum { multiplier: 7 }, 1, 8, true) if !conf.w1 =>
             conf.run_partial(Bits8, ShiftOnlyWrapped::<7>),
 
-        (Method::pluswrap { multiplier: 1 }| Method::pluswrap2sum { multiplier: 1 }, 1, b, true) =>
+        (Method::pluswrap { multiplier: 1 }| Method::pluswrap2sum { multiplier: 1 }, 1, b, true) if !conf.w1 =>
             conf.run_partial(BitsFast(b), ShiftOnlyWrapped::<1>),
-        (Method::pluswrap { multiplier: 2 }| Method::pluswrap2sum { multiplier: 2 }, 1, b, true) =>
+        (Method::pluswrap { multiplier: 2 }| Method::pluswrap2sum { multiplier: 2 }, 1, b, true) if !conf.w1 =>
             conf.run_partial(BitsFast(b), ShiftOnlyWrapped::<2>),
-        (Method::pluswrap { multiplier: 3 }| Method::pluswrap2sum { multiplier: 3 }, 1, b, true) =>
+        (Method::pluswrap { multiplier: 3 }| Method::pluswrap2sum { multiplier: 3 }, 1, b, true) if !conf.w1 =>
             conf.run_partial(BitsFast(b), ShiftOnlyWrapped::<3>),
-        (Method::pluswrap { multiplier: 5 }| Method::pluswrap2sum { multiplier: 5 }, 1, b, true) =>
+        (Method::pluswrap { multiplier: 5 }| Method::pluswrap2sum { multiplier: 5 }, 1, b, true) if !conf.w1 =>
             conf.run_partial(BitsFast(b), ShiftOnlyWrapped::<5>),
-        (Method::pluswrap { multiplier: 7 }| Method::pluswrap2sum { multiplier: 7 }, 1, b, true) =>
+        (Method::pluswrap { multiplier: 7 }| Method::pluswrap2sum { multiplier: 7 }, 1, b, true) if !conf.w1 =>
             conf.run_partial(BitsFast(b), ShiftOnlyWrapped::<7>),
 
         (Method::plus, 1, 8, false) if turbo => conf.run_turbo(phast2, ShiftOnly),
         (Method::plus, 1, 8, false) => conf.run_of(phast2, Bits8, ShiftOnly),
         (Method::plus, 1, b, false) => conf.run_of(phast2, BitsFast(b), ShiftOnly),
 
-        (Method::plus, 1, 8, true) => conf.run_partial(Bits8, ShiftOnly),
-        (Method::plus, 1, b, true) => conf.run_partial(BitsFast(b), ShiftOnly),
+        (Method::plus, 1, 8, true) if !conf.w1 => conf.run_partial(Bits8, ShiftOnly),
+        (Method::plus, 1, b, true) if !conf.w1 => conf.run_partial(BitsFast(b), ShiftOnly),
 
         (Method::optphast, 1, _, _) => conf.optimize_weights(SeedOnly(ProdOfValues)),
         (Method::optphast, k, _, _) => conf.optimize_weights(SeedOnlyK::with_evaluator(k, ProdOfValues)),

@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::phast::{BuildingState, SeedChooserBase, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::SeedChooserConf};
+use crate::phast::{BuildingState, SeedChooserCore, Weights, conf::Core, cyclic::{CyclicSet, UsedValueSetLarge}, seed_chooser::SeedChooserConf};
 use super::SeedChooser;
 
 /// Returns whether two (or more) keys share the same value
@@ -75,7 +75,11 @@ pub struct ShiftOnly;
 
 
 /// [`SeedChooserBase`] implementation for [`ShiftOnly`].
-impl SeedChooserBase for ShiftOnly {
+impl SeedChooserConf for ShiftOnly {
+
+    type SeedChooser = Self;
+
+    type BucketEvaluator = Weights;
 
     type Core = ShiftCore;
 
@@ -90,21 +94,10 @@ impl SeedChooserBase for ShiftOnly {
     #[inline(always)] fn clear_used(&self, used_values: &mut Self::UsedValues, value: usize) { used_values.remove(value); }
 
     #[inline(always)] fn used_at(&self, used_values: &Self::UsedValues, value: usize) -> u16 { used_values.contain(value) as u16 }
-}
 
-impl SeedChooserConf for ShiftOnly {
 
-    type SeedChooser = Self;
-
-    type SeedChooserW1 = Self;
-
-    type BucketEvaluator = Weights;
     
     #[inline(always)] fn seed_chooser(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooser {
-        *self
-    }
-
-    #[inline(always)] fn seed_chooser_w1(&self, _bits_per_seed: u8, _slice_len: u16, _loading_factor_1000: u16) -> Self::SeedChooserW1 {
         *self
     }
 
