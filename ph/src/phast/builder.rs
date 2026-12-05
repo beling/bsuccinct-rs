@@ -418,6 +418,10 @@ struct ThreadBuilder<'k, C: Core, SC: SeedChooserConf, BE: BucketEvaluator, SS: 
     /// Buckets to process by the thread.
     bucket_begin: &'k [usize],
 
+    /// Index of the first bucket of the thread (bucket indices of the thread
+    /// are local; seed evaluators need global ones).
+    first_bucket: usize,
+
     /// First bucket in the span.
     span_begin: usize,
 
@@ -448,6 +452,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
         Self {
             used_values: conf.seed_chooser.empty_used_values(),
             conf,
+            first_bucket: buckets.start,
             span_begin: 0,
             buckets_num: buckets.len()-gap,
             value_to_clear: 0,
@@ -536,7 +541,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> ThreadBuil
     #[inline(always)]
     fn best_seed(&mut self, bucket_nr: usize) -> u16 {
         let keys = &self.conf.keys[self.bucket_begin[bucket_nr]..self.bucket_begin[bucket_nr+1]];
-        SC::best_seed(self, keys, bucket_nr)
+        SC::best_seed(self, keys, self.first_bucket + bucket_nr)
     }
 
     /// Number of the last bucket included in the span limit + 1.
@@ -577,7 +582,7 @@ impl<'k, C: Core, SC: SeedChooser, BE: BucketEvaluator, SS: SeedSize> BuildingSt
 
     #[inline(always)]
     fn first_bucket_in_window(&self) -> usize {
-        self.span_begin  // TODO add thread shift
+        self.first_bucket + self.span_begin
     }
 
     #[inline(always)]
@@ -764,7 +769,11 @@ struct W1ThreadBuilder<'k, C: Core, SC: SeedChooser, SS: SeedSize> {
     seeds: &'k mut [SS::VecElement],
 
     /// Number of slots occupied by values greater than value_to_clear
-    occupied_slots: usize
+    occupied_slots: usize,
+
+    /// Index of the first bucket of the thread (bucket indices of the thread
+    /// are local; seed evaluators need global ones).
+    first_bucket: usize,
 }
 
 impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> {
@@ -780,7 +789,8 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
             value_to_clear: 0,
             bucket_begin: &conf.bucket_begin[buckets.start..buckets.end+1],
             seeds,
-            occupied_slots: 0
+            occupied_slots: 0,
+            first_bucket: buckets.start
         }
     }
 
@@ -840,8 +850,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> W1ThreadBuilder<'k, C, SC, SS> 
     fn best_seed(&mut self) -> u16 {
         if self.conf.seed_chooser.w1_overfilled(self.occupied_slots, self.conf.core.slice_len()) { return 0; }
         let keys = &self.conf.keys[self.bucket_begin[self.bucket_nr]..self.bucket_begin[self.bucket_nr+1]];
-        let bucket_nr = self.bucket_nr;
-        SC::best_seed(self, keys, bucket_nr)
+        SC::best_seed(self, keys, self.first_bucket + self.bucket_nr)
     }
 
     /// Returns `true` if the given `bucket_nr` is empty (contains no keys).
@@ -876,7 +885,7 @@ impl<'k, C: Core, SC: SeedChooser, SS: SeedSize> BuildingState for W1ThreadBuild
 
     #[inline(always)]
     fn first_bucket_in_window(&self) -> usize {
-        self.bucket_nr
+        self.first_bucket + self.bucket_nr
     }
 
     #[inline(always)]
