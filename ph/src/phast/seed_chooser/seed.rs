@@ -104,14 +104,16 @@ impl SeedEvaluator for ProdOfValuesW1 {
     type Value = ComparableF64;
 
     const MAX: Self::Value = ComparableF64(f64::MAX);
-        
-    type BucketData = ();
-    
-    #[inline] fn for_bucket<B: BuildingState>(&self, _bucket_nr: usize, _build_state: &B) -> Self::BucketData { () }
 
-    fn eval(&self, values_used_by_seed: &[usize], _: Self::BucketData) -> Self::Value {
+    type BucketData = usize;
+        
+    fn for_bucket<B: BuildingState>(&self, bucket_nr: usize, build_state: &B) -> Self::BucketData {
+        build_state.core().slice_begin_for_bucket(bucket_nr).wrapping_sub(1)
+    }
+
+    fn eval(&self, values_used_by_seed: &[usize], to_extract: Self::BucketData) -> Self::Value {
         ComparableF64(values_used_by_seed.iter().map(|v| {
-            v.wrapping_add(1) as f64
+            v.wrapping_sub(to_extract) as f64
         }).product())
     }
 
