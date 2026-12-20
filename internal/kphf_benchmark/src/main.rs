@@ -189,10 +189,10 @@ fn main() {
     let keys = keys(100_000_000, 1234);
     //bench_perfect(16, conf(Bits8, 0.91, 1192, 512), &keys);  // 0.099
 
-    for b in (1890..2800).step_by(10) {
+    /*for b in (1890..2800).step_by(10) {
         println!("{b}");
         bench_perfect(16, conf(BitsFast(6), 0.81, b, 2048), &keys);
-    }
+    }*/
 
     k4_a80(&keys);
     k4_a90(&keys);
