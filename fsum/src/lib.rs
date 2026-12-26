@@ -8,7 +8,10 @@ use std::borrow::Borrow;
 /// allows additional `f64` values to be added without loss of precision.
 #[derive(Default, Clone, Debug)]
 pub struct FSum {
-    partials: Vec<f64>
+    partials: Vec<f64>,
+    /// Sum of all non-finite (infinite or NaN) values added so far, or `0.0` if there were none.
+    /// They are kept out of `partials`, as the error-free transformation used there turns them into NaN.
+    special: f64
 }
 
 impl FSum {
@@ -22,7 +25,7 @@ impl FSum {
     /// assert_eq!(FSum::new().value(), 0.0);
     /// ```
     pub fn new() -> FSum {
-        FSum{ partials: Vec::new() }
+        FSum{ partials: Vec::new(), special: 0.0 }
     }
 
     /// Constructs accumulator with given `initial_value`.
@@ -35,7 +38,9 @@ impl FSum {
     /// assert_eq!(FSum::with_value(5.0).value(), 5.0);
     /// ```
     pub fn with_value(initial_value: f64) -> FSum {
-        FSum{ partials: vec![initial_value] }
+        let mut result = Self::new();
+        result.add(initial_value);
+        result
     }
 
     /// Constructs accumulator with all values from `iter`.
@@ -79,6 +84,11 @@ impl FSum {
     ///
     /// Usually the time complexity is close to optimistic.
     pub fn add(&mut self, mut x: f64) -> &mut FSum {
+        if !x.is_finite() {
+            // as in Python's `math.fsum`: infinities and NaNs are summed separately
+            self.special += x;
+            return self;
+        }
         // https://github.com/python/cpython/blob/master/Modules/mathmodule.c#L1323
         let mut j = 0usize;
         // This inner loop applies `hi`/`lo` summation to each
@@ -138,6 +148,7 @@ impl FSum {
     /// ```
     pub fn value(&self) -> f64 {
         // https://github.com/python/cpython/blob/2b7411df5ca0b6ef714377730fd4d94693f26abd/Lib/test/test_math.py#L647
+        if self.special != 0.0 { return self.special; }    // non-zero special (infinite or NaN) is never lost
         let mut n = self.partials.len();
         if n == 0 { return 0.0; }
         n -= 1;
@@ -172,6 +183,7 @@ impl FSum {
     /// Sets the current sum to `0` and returns `self`.
     pub fn reset(&mut self) -> &mut FSum {
         self.partials.clear();
+        self.special = 0.0;
         self
     }
 
@@ -185,7 +197,8 @@ impl FSum {
     /// assert_eq!(FSum::new().set(1.0).value(), 1.0);
     /// ```
     pub fn set(&mut self, value: f64) -> &mut FSum {
-        self.partials = vec![value];
+        self.reset();
+        self.add(value);
         self
     }
 }
@@ -232,6 +245,24 @@ mod tests {
         );
         assert_eq!(FSum::with_all([-1e308, 1e308, 1e308]).value(), 1e308);
         assert_eq!(FSum::with_all([1e308, -1e308, 1e308]).value(), 1e308);
+    }
+
+    #[test]
+    fn fsum_non_finite() {
+        let inf = f64::INFINITY;
+        assert_eq!(FSum::with_all([1.0, inf]).value(), inf);
+        assert_eq!(FSum::with_all([inf, 1.0]).value(), inf);
+        assert_eq!(FSum::with_all([inf, inf]).value(), inf);
+        assert_eq!(FSum::with_all([1.0, -inf, 2.0]).value(), -inf);
+        assert_eq!(FSum::with_value(inf).add(1e100).value(), inf);
+        assert!(FSum::with_all([inf, -inf]).value().is_nan());
+        assert!(FSum::with_all([1.0, f64::NAN]).value().is_nan());
+        assert!(FSum::with_value(f64::NAN).value().is_nan());
+        let mut s = FSum::with_all([1.0, inf]);
+        s.reset();
+        assert_eq!(s.add(2.0).value(), 2.0);
+        assert_eq!(s.set(inf).value(), inf);
+        assert_eq!(s.set(3.0).value(), 3.0);
     }
 
     #[test]
